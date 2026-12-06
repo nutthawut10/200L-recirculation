@@ -1,0 +1,75 @@
+<form class="panel filter-bar" method="get" action="{{ form_action }}">
+  {% if filters.bp %}<input type="hidden" name="bp" value="{{ filters.bp }}">{% endif %}
+  {% if filters.spot %}<input type="hidden" name="spot" value="{{ filters.spot }}">{% endif %}
+  {% if filters.range %}<input type="hidden" name="range" id="range-key" value="{{ filters.range }}">{% endif %}
+  {% if keep_role is defined and keep_role %}<input type="hidden" name="role" value="{{ keep_role }}">{% endif %}
+  {% if keep_queue is defined and keep_queue %}<input type="hidden" name="queue" value="{{ keep_queue }}">{% endif %}
+  {% if lane is defined and lane %}<input type="hidden" name="lane" value="{{ lane }}">{% endif %}
+  {% if board is defined and board.view %}<input type="hidden" name="loop" value="{{ board.view }}">{% endif %}
+  {% if board is defined and board.focus_key %}<input type="hidden" name="focus" value="{{ board.focus_key }}">{% endif %}
+  <div class="ff-row">
+    <label class="ff file{% if filters.batch != 'all' %} on{% endif %}">
+      <span>ไฟล์</span>
+      <select name="batch">
+        <option value="all" {% if filters.batch == 'all' %}selected{% endif %}>ทุกไฟล์</option>
+        <option value="latest" {% if filters.batch == 'latest' %}selected{% endif %}>ไฟล์ล่าสุด</option>
+        {% for batch in batches %}
+          <option value="{{ batch.id }}" {% if filters.batch == batch.id|string %}selected{% endif %}>{{ batch.original_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="ff{% if filters.drum != 'recirc' %} on{% endif %}">
+      <span>ชนิด</span>
+      <select name="drum">
+        <option value="recirc" {% if filters.drum == 'recirc' %}selected{% endif %}>ถังหมุนเวียน</option>
+        <option value="oil_200l" {% if filters.drum == 'oil_200l' %}selected{% endif %}>น้ำมัน 200 ลิตร</option>
+        <option value="lecithin_200" {% if filters.drum == 'lecithin_200' %}selected{% endif %}>เลซิติน 200 กก.</option>
+      </select>
+    </label>
+    <label class="ff date{% if filters.date_from %} on{% endif %}">
+      <span>จาก</span>
+      <input type="date" name="date_from" value="{{ filters.date_from.isoformat() if filters.date_from else '' }}" aria-label="จากวันที่">
+    </label>
+    <label class="ff date{% if filters.date_to %} on{% endif %}">
+      <span>ถึง</span>
+      <input type="date" name="date_to" value="{{ filters.date_to.isoformat() if filters.date_to else '' }}" aria-label="ถึงวันที่">
+    </label>
+    <label class="ff{% if filters.province %} on{% endif %}">
+      <span>จังหวัด</span>
+      <select name="province">
+        <option value="">ทั้งหมด</option>
+        {% for name in provinces %}
+          <option value="{{ name }}" {% if filters.province == name %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="ff{% if filters.family %} on{% endif %}">
+      <span>สินค้า</span>
+      <select name="family">
+        <option value="">ทั้งหมด</option>
+        {% for name in families %}
+          <option value="{{ name }}" {% if filters.family == name %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if show_step %}
+    <label class="ff step{% if filters.step %} on{% endif %}">
+      <span>ขั้น</span>
+      <select name="step">
+        <option value="">ทั้งหมด</option>
+        {% for number, label, role in steps %}
+          <option value="{{ number }}" {% if filters.step == number|string %}selected{% endif %}>{{ number }}. {{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label class="ff find{% if filters.q %} on{% endif %}">
+      <span>ค้นหา</span>
+      <input type="search" name="q" value="{{ filters.q }}" placeholder="ลูกค้า, รหัส BP, เลขที่สั่ง" aria-label="ค้นหา">
+    </label>
+    <div class="ff-actions">
+      <button class="btn slim" type="submit">กรอง</button>
+      <a class="btn ghost slim" href="{{ clear_href if clear_href is defined else form_action }}">ล้าง</a>
+    </div>
+  </div>
+</form>

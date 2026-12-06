@@ -1,0 +1,58 @@
+<section class="panel" id="evidence">
+  <h2>รูปหรือวิดีโอของส่วนนี้</h2>
+  {% set shots = namespace(n=0) %}
+  {% for photo in ticket.photos or [] %}
+    {% set lower = (photo.rel_path or '')|lower %}
+    {% if lower.endswith('.jpg') or lower.endswith('.jpeg') or lower.endswith('.png') or lower.endswith('.webp') or lower.endswith('.mp4') or lower.endswith('.webm') or lower.endswith('.mov') %}
+      {% set shots.n = shots.n + 1 %}
+    {% endif %}
+  {% endfor %}
+  {% if ((ticket.reject_product_qty or 0) + (ticket.reject_empty_qty or 0)) > 0 and shots.n == 0 %}
+  <div class="banner">มียอดตีคืนหรือถังเสียแล้ว ต้องมีรูปหรือวิดีโอก่อนกดยืนยันรับยอด</div>
+  {% endif %}
+  <p class="full-reject-hint" id="reject-photo-hint" hidden>มียอดตีคืนหรือถังเสีย ต้องมีรูปหรือวิดีโอก่อนยืนยัน</p>
+  {% if manage %}
+  <form class="attach" method="post" action="{{ evidence_post or url_for('ticket_photo', ticket_id=ticket.id) }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ evidence_next }}">
+    <input type="file" name="photo" multiple accept="image/*,video/*" aria-label="เลือกไฟล์หลักฐานได้หลายไฟล์">
+    <button class="btn slim" type="submit">แนบไฟล์</button>
+  </form>
+  <p class="hint attach-note">เลือกได้หลายไฟล์ในครั้งเดียว ไม่เกิน 12 ไฟล์ ไฟล์ละไม่เกิน 25 MB รวมไม่เกิน 80 MB รองรับ JPG, PNG, WEBP, HEIC, MP4, WEBM, MOV</p>
+  {% endif %}
+  {% if ticket.photos %}
+  <ul class="file-list">
+    {% for photo in ticket.photos %}
+    {% set lower = (photo.rel_path or '')|lower %}
+    {% set file_url = url_for('static', filename=photo.rel_path) %}
+    <li>
+      {% if lower.endswith('.mp4') or lower.endswith('.webm') or lower.endswith('.mov') %}
+        <button type="button" class="file-play js-video" data-src="{{ file_url }}" aria-label="เล่นวิดีโอ">
+          <video preload="metadata" muted playsinline src="{{ file_url }}"></video>
+          <i aria-hidden="true">▶</i>
+        </button>
+      {% elif lower.endswith('.jpg') or lower.endswith('.jpeg') or lower.endswith('.png') or lower.endswith('.webp') %}
+        <button type="button" class="file-play js-photo" data-src="{{ file_url }}" aria-label="ขยายรูป">
+          <img src="{{ file_url }}" alt="">
+        </button>
+      {% else %}
+        <span class="file-mark">ไฟล์</span>
+      {% endif %}
+      <div>
+        <a href="{{ file_url }}" target="_blank" rel="noopener">{{ photo.original_name or 'ไฟล์' }}</a>
+        <small>ขั้น {{ photo.step or '—' }} · {{ photo.created_at|day }} {{ photo.created_at.strftime('%H:%M') }}</small>
+      </div>
+      {% if manage %}
+      <form method="post" action="{{ (evidence_post ~ '/' ~ photo.id ~ '/delete') if evidence_post else url_for('ticket_photo_delete', ticket_id=ticket.id, photo_id=photo.id) }}" onsubmit="return confirm('ลบไฟล์นี้')">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="next" value="{{ evidence_next }}">
+        <button class="btn slim ghost" type="submit">ลบ</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">ยังไม่มีหลักฐาน</p>
+  {% endif %}
+</section>

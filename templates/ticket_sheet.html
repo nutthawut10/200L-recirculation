@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide trip-sheet-page{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">ใบสรุปเที่ยว</p>
+    <h1>{{ ticket.customer_name or "ลูกค้า" }}</h1>
+    <p>{{ ticket.ticket_no }}{% if ticket.bp_code %} · {{ ticket.bp_code }}{% endif %} · {{ ticket.delivery_date|day }} {{ ticket.delivery_time or "" }} · {{ ticket.province or "ไม่ระบุจังหวัด" }}</p>
+  </div>
+  <div class="sheet-tools">
+    <button class="btn" type="button" onclick="window.print()">พิมพ์</button>
+    <a class="btn ghost" href="{{ url_for('ticket_detail', ticket_id=ticket.id) }}">กลับตั๋ว</a>
+  </div>
+</section>
+<section class="panel">
+  <dl class="t-facts">
+    <div><dt>สาขา</dt><dd>{{ ticket.admin_note or "—" }}</dd></div>
+    <div><dt>ทะเบียน</dt><dd>{{ ticket.plate or "—" }}</dd></div>
+    <div><dt>เลขที่สั่ง</dt><dd>{{ ticket.order_raw or "—" }}</dd></div>
+    <div><dt>DO</dt><dd>{{ ticket.do_number or "—" }}</dd></div>
+    <div><dt>ขั้นตอนนี้</dt><dd>{{ step_label.get(ticket.step) }} · {% if ticket.status == 'closed' %}ปิดแล้ว{% elif ticket.status == 'exception' %}ส่งกลับ{% else %}กำลังทำ{% endif %}</dd></div>
+    <div><dt>สถานะการส่ง</dt><dd>{{ dispatch_label.get(ticket.dispatch or 'send') }}</dd></div>
+  </dl>
+  <p class="sheet-math">
+    ส่ง {{ ticket.sent_qty|qty }}
+    − ถังสมบูรณ์ {% if ticket.returned_qty is none %}ยังไม่กรอก{% else %}{{ ticket.returned_qty|qty }}{% endif %}
+    − ตีคืนเต็ม {{ ticket.reject_product_qty|qty }}
+    − ถังเสีย {{ ticket.reject_empty_qty|qty }}
+    = {% if left is none %}ยังสรุปเที่ยวนี้ไม่ได้{% else %}เหลือ {{ left|qty }} ใบ{% endif %}
+  </p>
+  {% if brought is not none and left is not none %}
+  <p>คงค้างถึงเที่ยวนี้ {{ (brought + left)|qty }} ใบ จากยอดก่อนเที่ยว {{ brought|qty }} ใบ</p>
+  {% endif %}
+  {% if ticket.reject_product_note %}<p>ตีคืนเต็ม: {{ ticket.reject_product_note }}</p>{% endif %}
+  {% if ticket.reject_empty_note %}<p>ถังเสีย: {{ ticket.reject_empty_note }}</p>{% endif %}
+</section>
+<section class="panel">
+  <h2>ใครทำขั้นไหน</h2>
+  {% if ticket.events %}
+  <ol class="sheet-log">
+    {% for event in ticket.events %}
+    <li>
+      <b>{{ action_label.get(event.action, event.action) }}</b>
+      <span>{{ event.role or "—" }}{% if event.actor_name %} · {{ event.actor_name }}{% endif %} · {{ event.created_at|day }} {{ event.created_at.strftime('%H:%M') }}</span>
+      {% if event.note %}<p>{{ event.note }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p>ยังไม่มีประวัติการกด</p>
+  {% endif %}
+</section>
+{% if shots %}
+<section class="panel">
+  <h2>รูปและวิดีโอของเที่ยวนี้</h2>
+  <div class="sheet-shots">
+    {% for photo in shots %}
+    {% set lower = (photo.rel_path or '')|lower %}
+    <figure>
+      {% if lower.endswith('.mp4') or lower.endswith('.webm') or lower.endswith('.mov') %}
+      <video controls playsinline preload="metadata" src="{{ url_for('static', filename=photo.rel_path) }}"></video>
+      {% else %}
+      <img src="{{ url_for('static', filename=photo.rel_path) }}" alt="{{ photo.original_name or 'รูปหลักฐาน' }}">
+      {% endif %}
+      <figcaption>ขั้น {{ photo.step or '—' }} · {{ photo.created_at|day }} {{ photo.created_at.strftime('%H:%M') }}</figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

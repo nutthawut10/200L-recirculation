@@ -1,0 +1,5 @@
+<nav class="file-tabs" aria-label="ส่วนของไฟล์แผน">
+  <a class="{% if file_tab == 'rows' %}on{% endif %}" href="{{ url_for('data_table') }}">แถวในไฟล์</a>
+  <a class="{% if file_tab == 'outside' %}on{% endif %}" href="{{ url_for('outside') }}">ไม่นับถัง</a>
+  <a href="{{ url_for('data_table') }}#audit">บันทึกไฟล์</a>
+</nav>

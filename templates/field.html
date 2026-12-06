@@ -1,0 +1,258 @@
+{% extends "base.html" %}
+{% block body_class %}layout-field{% endblock %}
+{% block foot %}{% endblock %}
+{% block content %}
+<div class="page-head">
+  {% if role == 'sale' %}
+    <h1>แผนฝ่ายขาย</h1>
+    <p>พร้อมส่งต่อ {{ wait_count }} เที่ยว · ไม่ส่ง {{ held_count }} เที่ยว · กำลังทำที่คลัง {{ sent_count }} เที่ยว · รอรับทราบ {{ ack_count }} เที่ยว</p>
+    <p class="hint"><a href="{{ url_for('insights') }}">ถังที่อธิบายไม่ได้และของค้างตามอายุ</a> · <a href="{{ url_for('tickets', step=7) }}">เที่ยวที่ปิดงานแล้ว</a></p>
+  {% elif role == 'done' %}
+    <h1>ปิดแล้ว</h1>
+    <p>{{ lane_help }} · {{ total or 0 }} เที่ยวในมุมนี้</p>
+  {% elif when == 'today' %}
+    <h1>งานวันที่ {{ today|day }}</h1>
+    <p>{{ lane_help }}</p>
+  {% elif when == 'overdue' %}
+    <h1>ค้างจากวันก่อน</h1>
+    <p>{{ lane_help }}</p>
+  {% elif when == 'later' %}
+    <h1>วันถัดไป</h1>
+    <p>{{ lane_help }}</p>
+  {% else %}
+    <h1>งานที่ต้องทำ</h1>
+    <p>{{ lane_help }}</p>
+  {% endif %}
+  {% if user.role == 'customer' and user.bp_code %}
+  <p class="hint"><a href="{{ url_for('stock') }}">การ์ดถังและเที่ยวที่ยังไม่ปิดของฉัน</a></p>
+  {% endif %}
+</div>
+<nav class="lane-row" aria-label="คิวตามหน้าที่">
+  {% for lane in lanes %}
+    <a class="lane-{{ lane.id }}{% if lane.id == role %} on{% endif %}" href="{{ url_for('field_board', role=lane.id, when=(none if lane.id == 'sale' else ('today' if lane.id == 'done' and when == 'due' else when)), q=request.args.get('q') or none, province=request.args.get('province') or none) }}">
+      <b>{{ lane.count }}</b>
+      <span>{{ lane.label }}</span>
+    </a>
+  {% endfor %}
+</nav>
+<div class="{% if role != 'sale' %}field-desk{% endif %}">
+<div class="field-main">
+{% if role == 'sale' %}
+<nav class="queue-row" aria-label="คิวฝ่ายขาย">
+  <a class="{% if queue == 'wait' %}on{% endif %}" href="{{ href_with(queue='wait', page='') }}">รอส่งต่อ {{ wait_count }}</a>
+  <a class="{% if queue == 'held' %}on{% endif %}" href="{{ href_with(queue='held', page='') }}">ไม่ส่ง {{ held_count }}</a>
+  <a class="{% if queue == 'sent' %}on{% endif %}" href="{{ href_with(queue='sent', page='') }}">กำลังทำ {{ sent_count }}</a>
+  <a class="{% if queue == 'ack' %}on{% endif %}" href="{{ href_with(queue='ack', page='') }}">รอรับทราบ {{ ack_count }}</a>
+  <a class="{% if queue == 'all' %}on{% endif %}" href="{{ href_with(queue='all', page='') }}">ทั้งหมด {{ all_count }}</a>
+</nav>
+<div class="board">
+  <div class="board-main">
+    {% set form_action = url_for('field_board') %}
+    {% set clear_href = url_for('field_board', role='sale', queue='wait') %}
+    {% set keep_role = role %}
+    {% set keep_queue = queue %}
+    {% set show_step = false %}
+    <details class="filter-fold" id="field-filters" open>
+      <summary>ตัวกรอง</summary>
+      {% include "partials/filters.html" %}
+    </details>
+    <form method="post" action="{{ url_for('field_release') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if queue == 'wait' %}
+      <div class="release-bar">
+        <label class="check"><input type="checkbox" id="pick-all"> เลือกเที่ยวที่รอส่งในหน้านี้</label>
+        <button class="btn slim" type="submit">ส่งต่อคลังที่เลือก</button>
+      </div>
+      {% endif %}
+      <div class="job-list">
+{% endif %}
+{% if role != 'sale' %}
+<nav class="queue-row" aria-label="ช่วงวันของคิวนี้">
+  {% if role == 'done' %}
+  <a class="{% if when == 'today' %}on{% endif %}" href="{{ href_with(when='today', page='') }}">วันนี้ {{ buckets.today }}</a>
+  <a class="{% if when == 'overdue' %}on{% endif %}" href="{{ href_with(when='overdue', page='') }}">ก่อนหน้า {{ buckets.overdue }}</a>
+  <a class="{% if when == 'later' %}on{% endif %}" href="{{ href_with(when='later', page='') }}">วันหน้า {{ buckets.later }}</a>
+  {% else %}
+  <a class="{% if when == 'due' %}on{% endif %}" href="{{ href_with(when='due', page='') }}">ต้องทำ {{ buckets.due }}</a>
+  <a class="{% if when == 'today' %}on{% endif %}" href="{{ href_with(when='today', page='') }}">วันนี้ {{ buckets.today }}</a>
+  <a class="{% if when == 'overdue' %}on{% endif %}" href="{{ href_with(when='overdue', page='') }}">ค้างก่อนวันนี้ {{ buckets.overdue }}</a>
+  <a class="{% if when == 'later' %}on{% endif %}" href="{{ href_with(when='later', page='') }}">วันหน้า {{ buckets.later }}</a>
+  {% endif %}
+</nav>
+<form class="yard-find" method="get" action="{{ url_for('field_board') }}" role="search">
+  <input type="hidden" name="role" value="{{ role }}">
+  <input type="hidden" name="when" value="{{ when }}">
+  <label class="find-box">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+    <input type="search" name="q" value="{{ seek }}" placeholder="ค้นลูกค้า สาขา ทะเบียน BP หรือเลขที่สั่ง" aria-label="ค้นในคิวนี้" autocomplete="off" {% if seek %}autofocus{% endif %}>
+    {% if seek %}<a class="find-clear" href="{{ href_with(q='', page='') }}">ล้าง</a>{% endif %}
+  </label>
+  <select name="province" aria-label="จังหวัด" onchange="this.form.requestSubmit()">
+    <option value="">ทุกจังหวัด</option>
+    {% for name in yard_provinces %}
+    <option value="{{ name }}" {% if request.args.get('province') == name %}selected{% endif %}>{{ name }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn slim" type="submit">ค้นหา</button>
+</form>
+{% if seek %}<p class="find-result">พบ {{ total or 0 }} เที่ยวที่ตรงกับ «{{ seek }}» ในช่วงนี้</p>{% endif %}
+<div class="yard-grid{% if role == 'out' %} flow-out{% elif role == 'in' %} flow-in{% endif %}">{% endif %}
+{% if role == 'out' %}<p class="flow-banner out">จ่ายออก ถังกำลังออกจากคลัง</p>{% elif role == 'in' %}<p class="flow-banner in">รับคืน ถังกำลังกลับเข้าคลัง</p>{% endif %}
+{% for row in rows %}
+  {% if role == 'sale' %}
+  <article class="job pick">
+    {% if row.step <= 2 and (row.dispatch or 'send') == 'send' %}
+      <label class="pick-box"><input type="checkbox" name="ticket_id" value="{{ row.id }}" aria-label="เลือก {{ row.ticket_no }}"></label>
+    {% endif %}
+    <a class="job-link" href="{% if user.role == 'admin' %}{{ url_for('ticket_detail', ticket_id=row.id, **{'as': 'sale'}) }}{% else %}{{ url_for('ticket_detail', ticket_id=row.id) }}{% endif %}">
+  {% else %}
+  <a class="job{% if role == 'out' %} flow-out{% elif role == 'in' %} flow-in{% endif %}" href="{{ url_for('field_job', ticket_id=row.id, role=role) }}">
+  {% endif %}
+    <div class="job-top">
+      <div>
+        <h2>{{ row.customer_name or "ไม่ระบุลูกค้า" }}</h2>
+        <p>{{ row.delivery_date|day }} {{ row.delivery_time or "" }} · {{ row.province or "ไม่ระบุจังหวัด" }}{% if row.plate %} · {{ row.plate }}{% endif %} · {{ row.order_raw or row.ticket_no }}</p>
+        {% if role == 'sale' %}<p>{% if row.step <= 2 %}{% if (row.dispatch or 'send') == 'send' %}รอส่งต่อคลัง{% else %}{{ dispatch_label.get(row.dispatch, row.dispatch) }}{% endif %}{% elif row.step == 7 %}รอรับทราบปิดงาน{% else %}{{ step_role.get(row.step) }} · {{ step_label.get(row.step, row.step) }}{% endif %}</p>{% endif %}
+        {% if role == 'out' %}<p class="flow-tag out">จ่ายออก</p>{% elif role == 'in' %}<p class="flow-tag in">รับคืน</p>{% endif %}
+        <p>{{ row.item_name }}</p>
+        {% if row.field_marks %}
+        <p class="job-marks">{% for kind, text in row.field_marks %}<span class="pill {{ kind }}">{{ text }}</span>{% endfor %}</p>
+        {% endif %}
+        {% if user.role != 'customer' and row.admin_note %}<p class="job-note">{{ row.admin_note }}</p>{% endif %}
+      </div>
+      <div class="count">
+        <b>{{ row.sent_qty|qty }}</b>
+        <span>ถัง</span>
+      </div>
+    </div>
+  {% if role == 'sale' %}</a></article>{% else %}</a>{% endif %}
+{% else %}
+  <section class="panel empty-board{% if role == 'out' %} flow-out{% elif role == 'in' %} flow-in{% endif %}">
+    <h2>{% if needs_bp %}ยังไม่เห็นเที่ยว{% elif role == 'sale' %}ไม่พบเที่ยวในคิวนี้{% else %}คิวนี้ว่าง{% endif %}</h2>
+    <p>{% if needs_bp %}ผู้ดูแลยังไม่ได้ผูกบัญชีนี้กับบัตรลูกค้า{% elif seek %}ไม่พบ «{{ seek }}» ในช่วงนี้ ลองสลับช่วงวันด้านบน หรือล้างคำค้น{% elif role == 'sale' and queue == 'wait' %}ไม่มีเที่ยวที่พร้อมส่งต่อคลัง{% elif role == 'sale' and queue == 'held' %}ไม่มีเที่ยวที่ระงับหรือไม่ส่งวันนี้{% elif role == 'sale' and queue == 'sent' %}ยังไม่มีเที่ยวที่กำลังทำที่คลัง{% elif role == 'sale' and queue == 'ack' %}ไม่มีเที่ยวที่รอรับทราบปิดงาน{% elif role == 'sale' %}ไม่มีเที่ยวตามตัวกรอง{% elif when == 'today' %}ไม่มีงานถึงคิวนี้ในวันนี้{% elif when == 'overdue' %}ไม่มีงานค้างจากวันก่อน{% elif when == 'later' %}ไม่มีงานในวันถัดไป{% else %}ไม่มีงานที่ต้องทำในคิวนี้{% endif %}</p>
+  </section>
+{% endfor %}
+{% if role != 'sale' %}</div>
+{% from "partials/pager.html" import pager with context %}
+{% set start, end = page_bounds(page, total) %}
+{{ pager(page, pages, total, start, end) }}
+{% endif %}
+{% if role == 'sale' %}
+      </div>
+    </form>
+    {% from "partials/pager.html" import pager with context %}
+    {% set start, end = page_bounds(page, total) %}
+    {{ pager(page, pages, total, start, end) }}
+  </div>
+  <aside class="board-side">
+    <section class="panel side-tools">
+      <h2>ไฟล์แผน</h2>
+      {% if show.upload %}
+      <div class="row-actions">
+        <a class="btn" href="{{ url_for('upload') }}">นำเข้าแผนจาก ERP</a>
+        <a class="btn ghost" href="{{ url_for('data_table') }}">ตรวจไฟล์ที่นำเข้า</a>
+      </div>
+      {% endif %}
+      <h3>ประวัติไฟล์</h3>
+      <ul class="history-list">
+        <li><a class="{% if filters.batch == 'all' %}on{% endif %}" href="{{ url_for('field_board', role='sale') }}">ทุกไฟล์ที่เคยนำเข้า</a></li>
+        {% for batch in batches %}
+        <li>
+          <a class="{% if filters.batch == batch.id|string %}on{% endif %}" href="{{ url_for('field_board', role='sale', batch=batch.id) }}">
+            <span>{{ batch.original_name }}</span>
+            <small>{{ batch.uploaded_at.date()|day }} · {{ batch.drum_count or 0 }} ถัง · {{ batch.line_count or 0 }} แถว</small>
+          </a>
+        </li>
+        {% else %}
+        <li><span>ยังไม่เคยนำเข้าไฟล์</span></li>
+        {% endfor %}
+      </ul>
+      {% if show_run %}
+      <div class="side-run">
+        <div>
+          <h3>ใบวิ่งวันนี้</h3>
+          <p class="hint">เที่ยวที่ส่งต่อคลังแล้ว รวมตามจังหวัด</p>
+        </div>
+        <a class="btn slim" href="{{ url_for('field_run') }}">เปิดใบวิ่ง</a>
+      </div>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endif %}
+</div>
+{% if role != 'sale' %}
+<aside class="field-aside">
+  {% if show_run %}
+  <section class="panel">
+    <h2>ใบวิ่งวันนี้</h2>
+    <p class="hint">เที่ยวที่ฝ่ายขายส่งต่อคลังแล้ว จัดตามจังหวัดและทะเบียน</p>
+    <a class="btn" href="{{ url_for('field_run', date=today.isoformat()) }}">เปิดใบวิ่ง</a>
+  </section>
+  {% endif %}
+  {% if needs_bp %}
+  <section class="panel">
+    <h2>รอผูกบัตรลูกค้า</h2>
+    <p>เมื่อผู้ดูแลใส่รหัส BP ให้บัญชีนี้ เที่ยวของร้านจะมาอยู่ในคิวลูกค้า</p>
+  </section>
+  {% endif %}
+  {% if show.tickets %}
+  <p class="hint"><a href="{{ url_for('tickets') }}">ค้นทุกเที่ยว</a></p>
+  {% endif %}
+</aside>
+{% endif %}
+</div>
+{% if role == 'sale' %}
+<p class="hint"><a href="{{ url_for('tickets') }}">ค้นทุกเที่ยว</a></p>
+<script>
+var fieldFilters = document.getElementById("field-filters");
+var placingFilters = false;
+function placeFilters() {
+  if (!fieldFilters) return;
+  placingFilters = true;
+  if (!window.matchMedia("(max-width: 860px)").matches) {
+    fieldFilters.setAttribute("open", "");
+  } else if (!fieldFilters.dataset.touched && !fieldFilters.querySelector(".ff.on")) {
+    fieldFilters.removeAttribute("open");
+  }
+  placingFilters = false;
+}
+if (fieldFilters) {
+  fieldFilters.addEventListener("toggle", function () {
+    if (!placingFilters) fieldFilters.dataset.touched = "1";
+  });
+  placeFilters();
+  window.addEventListener("resize", placeFilters);
+}
+var pickAll = document.getElementById("pick-all");
+if (pickAll) {
+  pickAll.addEventListener("change", function () {
+    document.querySelectorAll("input[name=ticket_id]").forEach(function (box) {
+      box.checked = pickAll.checked;
+    });
+  });
+}
+</script>
+{% endif %}
+<script>
+var yardFind = document.querySelector(".yard-find");
+if (yardFind) {
+  var yardQuery = yardFind.querySelector("input[name=q]");
+  var yardTimer;
+  if (yardQuery && yardQuery.value) {
+    var yardEnd = yardQuery.value.length;
+    yardQuery.focus();
+    if (yardQuery.setSelectionRange) yardQuery.setSelectionRange(yardEnd, yardEnd);
+  }
+  if (yardQuery) {
+    yardQuery.addEventListener("input", function () {
+      window.clearTimeout(yardTimer);
+      yardTimer = window.setTimeout(function () {
+        if (yardFind.requestSubmit) yardFind.requestSubmit();
+        else yardFind.submit();
+      }, 400);
+    });
+  }
+}
+</script>
+{% endblock %}

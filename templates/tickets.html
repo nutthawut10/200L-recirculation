@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block body_class %}ticket-page{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>เที่ยว</h1>
+  <p>แต่ละแถวคือหนึ่งเที่ยว คำในช่องต้องทำต่อคือคนที่ต้องบันทึกขั้นถัดไป</p>
+</section>
+<nav class="lane-stats" aria-label="เที่ยวแยกตามคนที่ต้องทำต่อ">
+  <a class="{% if all_on %}on{% endif %}" href="{{ all_href }}">
+    <span>ทั้งหมด</span>
+    <b>{{ all_count }}</b>
+  </a>
+  {% for item in lanes %}
+  <a class="{% if item.on %}on{% endif %}" href="{{ item.href }}">
+    <span>{{ item.label }}</span>
+    <b>{{ item.count }}</b>
+  </a>
+  {% endfor %}
+</nav>
+{% if filters.step and not lane %}
+<p class="hint">ตัวกรองขั้นเหลือเฉพาะ «{{ next_act.get(filters.step|int, step_label.get(filters.step|int)) }}» จำนวนบนแถบยังนับทุกขั้น</p>
+{% endif %}
+{% set form_action = url_for('tickets') %}
+{% set show_step = true %}
+{% include "partials/filters.html" %}
+
+<div class="trip-board">
+  <div class="trip-cols" aria-hidden="true">
+    <span>ลูกค้า</span>
+    <span>วันส่ง</span>
+    <span>ต้องทำต่อ</span>
+    <span>ส่ง</span>
+    <span>รับคืน</span>
+  </div>
+  {% for row in rows %}
+  <a class="trip-row" href="{{ url_for('ticket_detail', ticket_id=row.id) }}">
+    <span class="who">
+      <b>{{ row.customer_name or "ไม่ระบุลูกค้า" }}</b>
+      <small>{{ row.ticket_no }} · {{ row.order_raw or "ไม่มีเลขที่สั่ง" }} · {{ row.province or "ไม่ระบุจังหวัด" }}</small>
+    </span>
+    <span class="when" data-k="วันส่ง">{{ row.delivery_date|day }}</span>
+    <span class="now{% if row.status == 'exception' %} stop{% elif (row.dispatch or 'send') != 'send' %} hold{% endif %}" data-k="ต้องทำต่อ">
+      {% if row.status == 'exception' %}ส่งกลับให้แก้
+      {% elif row.dispatch == 'hold' %}ระงับ
+      {% elif row.dispatch == 'skip' %}ไม่ส่งวันนี้
+      {% else %}{{ next_act.get(row.step, "ดูเที่ยวนี้") }}
+      {% endif %}
+    </span>
+    <span class="num" data-k="ส่ง">{{ row.sent_qty|qty }}</span>
+    <span class="num{% if row.returned_qty is none and row.step >= 4 and (row.dispatch or 'send') == 'send' %} miss{% endif %}" data-k="รับคืน">{{ row.returned_qty|qty }}</span>
+  </a>
+  {% else %}
+  <p class="trip-empty">ไม่พบเที่ยวตามตัวกรอง</p>
+  {% endfor %}
+</div>
+{% from "partials/pager.html" import pager with context %}
+{% set start, end = page_bounds(page, total) %}
+{{ pager(page, pages, total, start, end) }}
+{% endblock %}

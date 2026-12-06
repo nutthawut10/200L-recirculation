@@ -1,0 +1,50 @@
+{% set capture = capture|default('slip') %}
+{% set existing_capture = namespace(photo=none) %}
+{% for photo in ticket.photos or [] %}
+  {% if photo.kind == capture %}
+    {% set existing_capture.photo = photo %}
+  {% endif %}
+{% endfor %}
+<section class="slip-box" id="slip-box" data-mode="{{ capture }}" data-has-photo="{{ '1' if existing_capture.photo else '0' }}" data-url="{{ url_for('ticket_plate' if capture == 'plate' else 'ticket_slip', ticket_id=ticket.id) }}" data-date="{{ ticket.delivery_date.isoformat() if ticket.delivery_date else '' }}" data-sent="{{ ticket.sent_qty or 0 }}">
+  {% if capture == 'plate' %}
+  <h3>อ่านทะเบียนรถ</h3>
+  <p class="hint">ถ่ายป้ายทะเบียนให้เห็นตัวอักษรไทยและตัวเลขชัดๆ ต้องมีรูปป้ายนี้ก่อนกดยืนยันจ่าย ระบบอ่านมาให้ตรวจ แก้ให้ตรงป้ายแล้วกดใส่ในฟอร์ม</p>
+  {% else %}
+  <h3>อ่านใบส่งสินค้า</h3>
+  <p class="hint">ถ่ายใบส่งสินค้าทั้งใบ ต้องมีรูปใบนี้ก่อนกดยืนยัน ระบบอ่านเลขที่ DO จำนวน และเลขทะเบียนมาเติมในฟอร์ม ถ้าค่าไม่ตรงตั๋วจะขึ้นให้ตรวจก่อนยืนยัน</p>
+  {% endif %}
+  {% if existing_capture.photo %}
+  <div class="slip-ready" id="slip-ready">
+    <button type="button" class="slip-thumb-btn" data-photo="{{ url_for('static', filename=existing_capture.photo.rel_path) }}">
+      <img class="slip-thumb" src="{{ url_for('static', filename=existing_capture.photo.rel_path) }}" alt="{{ 'ป้ายทะเบียน' if capture == 'plate' else 'ใบส่งสินค้า' }}">
+    </button>
+    <div>
+      <b class="pill ok">แนบรูป{{ 'ป้ายทะเบียน' if capture == 'plate' else 'ใบส่งสินค้า' }}แล้ว</b>
+      <small style="display:block;color:var(--muted);margin-top:4px">ถ่ายเมื่อ {{ existing_capture.photo.created_at|day }} {{ existing_capture.photo.created_at.strftime('%H:%M') }} · ถ่ายใหม่ทับได้</small>
+    </div>
+  </div>
+  {% endif %}
+  <div class="slip-file">
+    <label class="btn slim">
+      {% if existing_capture.photo %}ถ่ายหรือเลือกภาพใหม่{% else %}ถ่ายหรือเลือกภาพ{% endif %}
+      <input id="slip-file" type="file" accept="image/*" capture="environment" form="slip-picker" hidden>
+    </label>
+    <input type="hidden" id="slip-csrf" value="{{ csrf }}">
+    <span class="hint" id="slip-status"></span>
+  </div>
+  <div class="slip-progress" id="slip-progress" hidden>
+    <div class="slip-progress-head">
+      <span id="slip-progress-label">{% if capture == 'plate' %}กำลังอ่านทะเบียน{% else %}กำลังอ่านใบส่ง{% endif %}</span>
+      <b id="slip-progress-pct">0%</b>
+    </div>
+    <div class="slip-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="slip-progress-bar" id="slip-progress-bar"></div>
+    </div>
+  </div>
+  <div class="slip-read" id="slip-read" hidden></div>
+</section>
+<dialog class="photo-modal" id="photo-modal">
+  <button type="button" class="photo-modal-close" id="photo-modal-close">ปิด</button>
+  <img id="photo-modal-img" alt="รูปที่อัปโหลด">
+</dialog>
+<script src="{{ url_for('static', filename='js/slip.js') }}?v=8"></script>

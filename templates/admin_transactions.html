@@ -1,0 +1,656 @@
+{% extends "base.html" %}
+{% from "partials/pager.html" import pager with context %}
+{% block body_class %}layout-wide insight-page tx-page{% endblock %}
+{% block content %}
+<section class="ig-hero">
+  <div>
+    <p class="ig-kicker">ผู้ดูแลระบบ (Super Admin)</p>
+    <h1>ศูนย์จัดการและแก้ไขทุก Transaction</h1>
+    <p>แก้ไขตั๋วงาน ประวัติขั้นตอน ยอดยกมา การปิดงวด สาขาลูกค้า และแถวแผนส่งได้โดยตรง ทุกการแก้ไขจะถูกบันทึกไว้ในบันทึกการทำ (Audit Log)</p>
+  </div>
+  <div class="ig-kpis">
+    <article><span>ตั๋วงาน</span><b>{{ counts.tickets }}</b></article>
+    <article><span>ประวัติขั้น</span><b>{{ counts.events }}</b></article>
+    <article><span>ยอดยกมา</span><b>{{ counts.openings }}</b></article>
+  </div>
+</section>
+
+<nav class="lane-stats" aria-label="ประเภท Transaction" style="margin-bottom:12px">
+  <a class="{% if tab == 'tickets' %}on{% endif %}" href="{{ url_for('admin_transactions', tab='tickets', q=q) }}">
+    <span>ตั๋วงาน (Tickets)</span>
+    <b>{{ counts.tickets }}</b>
+  </a>
+  <a class="{% if tab == 'events' %}on{% endif %}" href="{{ url_for('admin_transactions', tab='events', q=q) }}">
+    <span>ประวัติขั้น (Events)</span>
+    <b>{{ counts.events }}</b>
+  </a>
+  <a class="{% if tab == 'openings' %}on{% endif %}" href="{{ url_for('admin_transactions', tab='openings', q=q) }}">
+    <span>ยอดยกมา (Openings)</span>
+    <b>{{ counts.openings }}</b>
+  </a>
+  <a class="{% if tab == 'locks' %}on{% endif %}" href="{{ url_for('admin_transactions', tab='locks', q=q) }}">
+    <span>งวดปิดบัญชี (Locks)</span>
+    <b>{{ counts.locks }}</b>
+  </a>
+  <a class="{% if tab == 'branches' %}on{% endif %}" href="{{ url_for('admin_transactions', tab='branches', q=q) }}">
+    <span>สาขาลูกค้า (Branches)</span>
+    <b>{{ counts.branches }}</b>
+  </a>
+  <a class="{% if tab == 'lines' %}on{% endif %}" href="{{ url_for('admin_transactions', tab='lines', q=q) }}">
+    <span>แถวแผนส่ง (ERP Lines)</span>
+    <b>{{ counts.lines }}</b>
+  </a>
+</nav>
+
+<form class="panel filter-bar" method="get" action="{{ url_for('admin_transactions') }}">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <div class="ff-row">
+    <label class="ff find{% if q %} on{% endif %}">
+      <span>ค้นหา</span>
+      <input type="search" name="q" value="{{ q }}" placeholder="ค้นหาเลขตั๋ว ชื่อลูกค้า รหัส BP ทะเบียน เลข DO หรือผู้บันทึก..." aria-label="ค้นหารายการ">
+    </label>
+    <div class="ff-actions">
+      <button class="btn slim" type="submit">ค้นหา</button>
+      {% if q %}<a class="btn ghost slim" href="{{ url_for('admin_transactions', tab=tab) }}">ล้าง</a>{% endif %}
+    </div>
+  </div>
+</form>
+
+<section class="panel">
+  {% if tab == 'tickets' %}
+  <div class="table-wrap">
+    <table class="data tx-cards">
+      <thead>
+        <tr>
+          <th>ตั๋ว / วันส่ง</th>
+          <th>ลูกค้า / สาขา</th>
+          <th>ขั้น / สถานะ</th>
+          <th>ส่ง</th>
+          <th>รับคืน</th>
+          <th>ตีคืน / เสีย</th>
+          <th>ทะเบียน / DO</th>
+          <th>จัดการ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in rows %}
+        <tr>
+          <td data-k="ตั๋ว">
+            <b><a href="{{ url_for('ticket_detail', ticket_id=t.id) }}">{{ t.ticket_no }}</a></b>
+            <br><small>{{ t.delivery_date|day }} {{ t.delivery_time or '' }}</small>
+          </td>
+          <td class="who" data-k="ลูกค้า">
+            <b>{{ t.customer_name or '—' }}</b>
+            <br><small>{{ t.bp_code or '—' }} · {{ t.province or '—' }}{% if t.admin_note %} · {{ t.admin_note }}{% endif %}</small>
+          </td>
+          <td data-k="สถานะ">
+            <span class="pill {{ 'bad' if t.status == 'exception' else 'ok' if t.step >= 8 else 'info' }}">ขั้น {{ t.step }} · {{ step_label.get(t.step) }}</span>
+            <br><small>{{ dispatch_label.get(t.dispatch, t.dispatch) }}</small>
+          </td>
+          <td class="num" data-k="ส่ง"><b>{{ t.sent_qty|qty }}</b></td>
+          <td class="num" data-k="รับคืน">{% if t.returned_qty is none %}<span style="color:var(--muted)">ว่าง</span>{% else %}<b>{{ t.returned_qty|qty }}</b>{% endif %}</td>
+          <td class="num" data-k="ตีคืน / เสีย">{{ (t.reject_product_qty or 0)|qty }} / {{ (t.reject_empty_qty or 0)|qty }}</td>
+          <td data-k="ทะเบียน">{{ t.plate or '—' }}<br><small>DO: {{ t.do_number or '—' }}</small></td>
+          <td>
+            <button type="button" class="btn slim"
+              data-tx-ticket="{{ url_for('admin_ticket_post', ticket_id=t.id) }}"
+              data-ticket-no="{{ t.ticket_no }}"
+              data-step="{{ t.step }}"
+              data-status="{{ t.status }}"
+              data-dispatch="{{ t.dispatch or 'send' }}"
+              data-date="{{ t.delivery_date.isoformat() if t.delivery_date else '' }}"
+              data-time="{{ t.delivery_time or '' }}"
+              data-bp="{{ t.bp_code or '' }}"
+              data-customer="{{ t.customer_name or '' }}"
+              data-province="{{ t.province or '' }}"
+              data-branch="{{ t.admin_note or '' }}"
+              data-order="{{ t.order_raw or '' }}"
+              data-item="{{ t.item_name or '' }}"
+              data-sent="{{ t.sent_qty|int if t.sent_qty is not none else 0 }}"
+              data-excel-sent="{{ t.excel_sent_qty|int if t.excel_sent_qty is not none else 0 }}"
+              data-returned="{{ '' if t.returned_qty is none else t.returned_qty|int }}"
+              data-rej-prod="{{ t.reject_product_qty|int if t.reject_product_qty else 0 }}"
+              data-rej-empty="{{ t.reject_empty_qty|int if t.reject_empty_qty else 0 }}"
+              data-rej-prod-note="{{ t.reject_product_note or '' }}"
+              data-rej-empty-note="{{ t.reject_empty_note or '' }}"
+              data-plate="{{ t.plate or '' }}"
+              data-do="{{ t.do_number or '' }}"
+              data-phone="{{ t.driver_phone or '' }}"
+              data-wh="{{ t.warehouse_name or '' }}"
+              data-sup="{{ t.supervisor_name or '' }}"
+              data-drv="{{ t.driver_name or '' }}"
+              data-cust-sign="{{ t.customer_signer or '' }}"
+              data-remark="{{ t.remark or '' }}"
+            >แก้ไขทุกค่า</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8">ไม่พบรายการตั๋วงาน</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% elif tab == 'events' %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>#ID</th>
+          <th>ตั๋วงาน</th>
+          <th>คำสั่ง / บทบาท</th>
+          <th>ผู้บันทึก</th>
+          <th>เวลาเริ่ม → เวลาจบ</th>
+          <th>หมายเหตุ</th>
+          <th>จัดการ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ev in rows %}
+        <tr>
+          <td>#{{ ev.id }}</td>
+          <td>
+            {% if ev.ticket %}
+            <a href="{{ url_for('ticket_detail', ticket_id=ev.ticket_id) }}"><b>{{ ev.ticket.ticket_no }}</b></a>
+            <br><small>{{ ev.ticket.customer_name or '' }}</small>
+            {% else %}Ticket #{{ ev.ticket_id }}{% endif %}
+          </td>
+          <td><b>{{ action_label.get(ev.action, ev.action) }}</b><br><small>{{ ev.role or '—' }} (ขั้น {{ ev.from_step or ev.step or '—' }} → {{ ev.to_step or ev.step or '—' }})</small></td>
+          <td>{{ ev.actor_name or '—' }}</td>
+          <td>
+            <small>เริ่ม: {{ ev.started_at.strftime('%Y-%m-%d %H:%M') if ev.started_at else '—' }}</small><br>
+            <b>จบ: {{ ev.created_at.strftime('%Y-%m-%d %H:%M') if ev.created_at else '—' }}</b>
+          </td>
+          <td class="wrap">{{ ev.note or '—' }}</td>
+          <td style="white-space:nowrap">
+            <button type="button" class="btn slim ghost"
+              data-tx-event="{{ url_for('admin_event_post', event_id=ev.id) }}"
+              data-ev-id="{{ ev.id }}"
+              data-ev-action="{{ ev.action }}"
+              data-ev-role="{{ ev.role or '' }}"
+              data-ev-actor="{{ ev.actor_name or '' }}"
+              data-ev-started="{{ ev.started_at.strftime('%Y-%m-%dT%H:%M') if ev.started_at else '' }}"
+              data-ev-created="{{ ev.created_at.strftime('%Y-%m-%dT%H:%M') if ev.created_at else '' }}"
+              data-ev-note="{{ ev.note or '' }}"
+            >แก้ไข</button>
+            <form method="post" action="{{ url_for('admin_event_delete', event_id=ev.id) }}" style="display:inline" onsubmit="return confirm('ยืนยันลบประวัติรายการ #{{ ev.id }} ?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="next" value="{{ request.full_path }}">
+              <button class="btn slim danger" type="submit">ลบ</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7">ไม่พบรายการประวัติ</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% elif tab == 'openings' %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>รหัส BP / ลูกค้า</th>
+          <th>ณ วันที่</th>
+          <th>ยอดยกมา</th>
+          <th>ส่วนต่าง</th>
+          <th>ที่มา / ผู้บันทึก</th>
+          <th>หมายเหตุ</th>
+          <th>จัดการ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for op in rows %}
+        <tr>
+          <td>
+            <a href="{{ url_for('stock_detail', bp_code=op.bp_code) }}"><b>{{ op.bp_code }}</b></a>
+            <br><small>{{ op.customer_name or '—' }}</small>
+          </td>
+          <td>{{ op.as_of_date|day }}</td>
+          <td class="num"><b>{{ op.qty|qty }}</b></td>
+          <td class="num">{% if op.variance is none %}—{% else %}{{ op.variance|qty }}{% endif %}</td>
+          <td>{{ 'ไฟล์ Excel' if op.source == 'excel' else 'นับจริง' }} · {{ op.created_by or '—' }}</td>
+          <td class="wrap">{{ op.note or '—' }}</td>
+          <td style="white-space:nowrap">
+            <button type="button" class="btn slim ghost"
+              data-tx-opening="{{ url_for('admin_opening_post', opening_id=op.id) }}"
+              data-op-bp="{{ op.bp_code }}"
+              data-op-name="{{ op.customer_name or '' }}"
+              data-op-date="{{ op.as_of_date.isoformat() if op.as_of_date else '' }}"
+              data-op-qty="{{ op.qty|int if op.qty is not none else 0 }}"
+              data-op-by="{{ op.created_by or '' }}"
+              data-op-note="{{ op.note or '' }}"
+            >แก้ไข</button>
+            <form method="post" action="{{ url_for('admin_opening_delete', opening_id=op.id) }}" style="display:inline" onsubmit="return confirm('ยืนยันลบยอดยกมาของ {{ op.bp_code }} ณ {{ op.as_of_date }} ?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="next" value="{{ request.full_path }}">
+              <button class="btn slim danger" type="submit">ลบ</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7">ไม่พบรายการยอดยกมา</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% elif tab == 'locks' %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>รหัสลูกค้า (BP)</th>
+          <th>ปิดงวดถึงวันที่</th>
+          <th>ผู้ปิดงวด</th>
+          <th>เหตุผล</th>
+          <th>เวลาบันทึก</th>
+          <th>จัดการ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for lk in rows %}
+        <tr>
+          <td><a href="{{ url_for('stock_detail', bp_code=lk.bp_code) }}"><b>{{ lk.bp_code }}</b></a></td>
+          <td><b>{{ lk.through_date|day }}</b></td>
+          <td>{{ lk.locked_by }}</td>
+          <td class="wrap">{{ lk.note or '—' }}</td>
+          <td>{{ lk.created_at|day }} {{ lk.created_at.strftime('%H:%M') }}</td>
+          <td style="white-space:nowrap">
+            <button type="button" class="btn slim ghost"
+              data-tx-lock="{{ url_for('admin_lock_post', lock_id=lk.id) }}"
+              data-lk-bp="{{ lk.bp_code }}"
+              data-lk-date="{{ lk.through_date.isoformat() if lk.through_date else '' }}"
+              data-lk-by="{{ lk.locked_by or '' }}"
+              data-lk-note="{{ lk.note or '' }}"
+            >แก้ไข</button>
+            <form method="post" action="{{ url_for('admin_lock_delete', lock_id=lk.id) }}" style="display:inline" onsubmit="return confirm('ยืนยันปลดล็อกงวดของ {{ lk.bp_code }} ?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="next" value="{{ request.full_path }}">
+              <button class="btn slim danger" type="submit">ปลดล็อก</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">ยังไม่มีรายการปิดงวด</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% elif tab == 'branches' %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>#ID</th>
+          <th>รหัสลูกค้า (BP)</th>
+          <th>ชื่อสาขา</th>
+          <th>ผู้สร้าง</th>
+          <th>จัดการ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for br in rows %}
+        <tr>
+          <td>#{{ br.id }}</td>
+          <td><a href="{{ url_for('stock_detail', bp_code=br.bp_code, branch=br.id) }}"><b>{{ br.bp_code }}</b></a></td>
+          <td>
+            <form method="post" action="{{ url_for('admin_branch_post', branch_id=br.id) }}" style="display:flex;gap:6px;align-items:center">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="next" value="{{ request.full_path }}">
+              <input name="name" value="{{ br.name }}" required style="min-width:200px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink)">
+              <button class="btn slim" type="submit">บันทึกชื่อ</button>
+            </form>
+          </td>
+          <td>{{ br.created_by or '—' }}</td>
+          <td>
+            <form method="post" action="{{ url_for('admin_branch_delete', branch_id=br.id) }}" onsubmit="return confirm('ยืนยันลบสาขา {{ br.name }} ?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="next" value="{{ request.full_path }}">
+              <button class="btn slim danger" type="submit">ลบสาขา</button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5">ไม่พบสาขาลูกค้า</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% else %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>#ID / แถว Excel</th>
+          <th>วันที่ส่ง</th>
+          <th>รหัส BP / ลูกค้า</th>
+          <th>สินค้า</th>
+          <th>จำนวน</th>
+          <th>จังหวัด / เลขที่สั่ง</th>
+          <th>ถังหมุนเวียน</th>
+          <th>จัดการ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ln in rows %}
+        <tr>
+          <td>#{{ ln.id }}<br><small>รอบ #{{ ln.batch_id }} แถว {{ ln.excel_row }}</small></td>
+          <td>{{ ln.delivery_date|day }}</td>
+          <td><b>{{ ln.bp_code or '—' }}</b><br><small>{{ ln.customer_name or ln.customer_raw or '—' }}</small></td>
+          <td class="wrap">{{ ln.item_name or '—' }}</td>
+          <td class="num"><b>{{ ln.qty|qty }}</b></td>
+          <td>{{ ln.province or '—' }}<br><small>{{ ln.order_raw or '—' }}</small></td>
+          <td>{% if ln.is_recirc %}<span class="pill ok">นับถัง</span>{% else %}<span class="pill">ไม่นับ</span>{% endif %}</td>
+          <td>
+            <button type="button" class="btn slim ghost"
+              data-tx-line="{{ url_for('admin_line_post', line_id=ln.id) }}"
+              data-ln-id="{{ ln.id }}"
+              data-ln-date="{{ ln.delivery_date.isoformat() if ln.delivery_date else '' }}"
+              data-ln-bp="{{ ln.bp_code or '' }}"
+              data-ln-customer="{{ ln.customer_name or '' }}"
+              data-ln-item="{{ ln.item_name or '' }}"
+              data-ln-qty="{{ ln.qty|int if ln.qty is not none else 0 }}"
+              data-ln-prov="{{ ln.province or '' }}"
+              data-ln-order="{{ ln.order_raw or '' }}"
+              data-ln-note="{{ ln.ship_note or '' }}"
+              data-ln-recirc="{{ '1' if ln.is_recirc else '0' }}"
+            >แก้ไข</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8">ไม่พบแถวแผนส่ง</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {{ pager(page, pages, total, start, end) }}
+</section>
+
+<dialog class="sheet tx-modal" id="tx-ticket-modal" aria-labelledby="tx-ticket-title">
+  <form id="tx-ticket-form" method="post">
+    <div class="sheet-head">
+      <h2 id="tx-ticket-title">แก้ไขตั๋วงาน</h2>
+      <button class="btn slim ghost" type="button" data-tx-close>ปิด</button>
+    </div>
+    <div class="sheet-body tx-grid">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <label class="field">ขั้นตอน (Step)
+        <select name="step">
+          {% for num, label, rname in steps %}
+          <option value="{{ num }}">{{ num }}. {{ label }} ({{ rname }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">สถานะตั๋ว
+        <select name="status">
+          <option value="open">กำลังดำเนินการ (open)</option>
+          <option value="exception">ส่งกลับให้แก้ (exception)</option>
+          <option value="closed">ปิดงานแล้ว (closed)</option>
+        </select>
+      </label>
+      <label class="field">สถานะการส่ง
+        <select name="dispatch">
+          {% for k, dlabel in dispatch_label.items() %}
+          <option value="{{ k }}">{{ dlabel }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">วันที่ส่ง<input type="date" name="delivery_date"></label>
+      <label class="field">เวลาส่ง<input name="delivery_time" placeholder="เช่น 08:00"></label>
+      <label class="field">รหัสลูกค้า (BP)<input name="bp_code"></label>
+      <label class="field wide">ชื่อลูกค้า<input name="customer_name"></label>
+      <label class="field">จังหวัด<input name="province"></label>
+      <label class="field">สาขาที่ส่ง<input name="admin_note"></label>
+      <label class="field">เลขที่สั่ง (Order)<input name="order_raw"></label>
+      <label class="field">สินค้า<input name="item_name"></label>
+      <label class="field">จำนวนส่งจริง (ถัง)<input type="number" min="0" step="1" name="sent_qty"></label>
+      <label class="field">จำนวนตามแผน Excel<input type="number" min="0" step="1" name="excel_sent_qty"></label>
+      <label class="field">ถังเปล่าที่รับคืน (เว้นว่าง = ยังไม่กรอก)<input type="number" min="0" step="1" name="returned_qty" placeholder="ว่าง = ยังไม่กรอก"></label>
+      <label class="field">ตีคืนสินค้าเต็มถัง<input type="number" min="0" step="1" name="reject_product_qty"></label>
+      <label class="field">ถังเปล่าแตก/สกปรก<input type="number" min="0" step="1" name="reject_empty_qty"></label>
+      <label class="field">ทะเบียนรถ<input name="plate"></label>
+      <label class="field">เลขที่ DO<input name="do_number"></label>
+      <label class="field">เบอร์พขร.<input name="driver_phone"></label>
+      <label class="field">ผู้บันทึกคลัง (SC)<input name="warehouse_name"></label>
+      <label class="field">หัวหน้าคลัง<input name="supervisor_name"></label>
+      <label class="field">ชื่อพขร.<input name="driver_name"></label>
+      <label class="field">ผู้ตรวจรับลูกค้า<input name="customer_signer"></label>
+      <label class="field wide">หมายเหตุตีคืนเต็มถัง<input name="reject_product_note"></label>
+      <label class="field wide">หมายเหตุถังเปล่าแตก/สกปรก<input name="reject_empty_note"></label>
+      <label class="field wide">หมายเหตุจากพขร.<input name="remark"></label>
+      <label class="field wide">เหตุผลการแก้ไข (บันทึกในประวัติ)<input name="reason" placeholder="ระบุเหตุผลสั้นๆ เช่น แก้ยอดตามใบตรวจนับจริง"></label>
+    </div>
+    <div class="sheet-foot">
+      <span></span>
+      <button class="btn" type="submit">บันทึกการแก้ไข</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="tx-event-modal" aria-labelledby="tx-event-title">
+  <form id="tx-event-form" method="post">
+    <div class="sheet-head">
+      <h2 id="tx-event-title">แก้ไขประวัติขั้นตอน</h2>
+      <button class="btn slim ghost" type="button" data-tx-close>ปิด</button>
+    </div>
+    <div class="sheet-body">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <label class="field">ประเภทคำสั่ง
+        <select name="action">
+          {% for k, alabel in action_label.items() %}
+          <option value="{{ k }}">{{ alabel }} ({{ k }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">บทบาท<input name="role"></label>
+      <label class="field">ชื่อผู้บันทึก<input name="actor_name"></label>
+      <label class="field">เวลาเริ่มเข้าคิว (Started At)<input type="datetime-local" name="started_at"></label>
+      <label class="field">เวลาบันทึกจบ (Created At)<input type="datetime-local" name="created_at"></label>
+      <label class="field">หมายเหตุ<textarea name="note"></textarea></label>
+    </div>
+    <div class="sheet-foot">
+      <span></span>
+      <button class="btn" type="submit">บันทึกประวัติ</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="tx-opening-modal" aria-labelledby="tx-opening-title">
+  <form id="tx-opening-form" method="post">
+    <div class="sheet-head">
+      <h2 id="tx-opening-title">แก้ไขยอดยกมา</h2>
+      <button class="btn slim ghost" type="button" data-tx-close>ปิด</button>
+    </div>
+    <div class="sheet-body">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <label class="field">ชื่อลูกค้า<input name="customer_name"></label>
+      <label class="field">ณ วันที่<input type="date" name="as_of_date" required></label>
+      <label class="field">จำนวนถังยกมา<input type="number" min="0" step="1" name="qty" required></label>
+      <label class="field">ผู้บันทึก<input name="created_by"></label>
+      <label class="field">หมายเหตุ<textarea name="note"></textarea></label>
+    </div>
+    <div class="sheet-foot">
+      <span></span>
+      <button class="btn" type="submit">บันทึกยอดยกมา</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="tx-lock-modal" aria-labelledby="tx-lock-title">
+  <form id="tx-lock-form" method="post">
+    <div class="sheet-head">
+      <h2 id="tx-lock-title">แก้ไขงวดปิดบัญชี</h2>
+      <button class="btn slim ghost" type="button" data-tx-close>ปิด</button>
+    </div>
+    <div class="sheet-body">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <label class="field">ปิดงวดถึงวันที่<input type="date" name="through_date" required></label>
+      <label class="field">ผู้ปิดงวด<input name="locked_by" required></label>
+      <label class="field">เหตุผล<textarea name="note" required minlength="4"></textarea></label>
+    </div>
+    <div class="sheet-foot">
+      <span></span>
+      <button class="btn" type="submit">บันทึกงวด</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="tx-line-modal" aria-labelledby="tx-line-title">
+  <form id="tx-line-form" method="post">
+    <div class="sheet-head">
+      <h2 id="tx-line-title">แก้ไขแถวแผนส่ง ERP</h2>
+      <button class="btn slim ghost" type="button" data-tx-close>ปิด</button>
+    </div>
+    <div class="sheet-body">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <label class="field">วันที่ส่ง<input type="date" name="delivery_date"></label>
+      <label class="field">รหัสลูกค้า (BP)<input name="bp_code"></label>
+      <label class="field">ชื่อลูกค้า<input name="customer_name"></label>
+      <label class="field">สินค้า<input name="item_name"></label>
+      <label class="field">จำนวน<input type="number" min="0" step="1" name="qty"></label>
+      <label class="field">จังหวัด<input name="province"></label>
+      <label class="field">เลขที่สั่ง<input name="order_raw"></label>
+      <label class="field">หมายเหตุจัดส่ง<input name="ship_note"></label>
+      <label class="field">สถานะถังหมุนเวียน
+        <select name="is_recirc">
+          <option value="1">นับถังหมุนเวียน</option>
+          <option value="0">ไม่นับถัง</option>
+        </select>
+      </label>
+    </div>
+    <div class="sheet-foot">
+      <span></span>
+      <button class="btn" type="submit">บันทึกแถวแผนส่ง</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  document.querySelectorAll("[data-tx-close]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var d = btn.closest("dialog");
+      if (d) d.close();
+    });
+  });
+  document.querySelectorAll("dialog.sheet").forEach(function (dlg) {
+    dlg.addEventListener("click", function (ev) {
+      if (ev.target === dlg) dlg.close();
+    });
+  });
+
+  var tModal = document.getElementById("tx-ticket-modal");
+  var tForm = document.getElementById("tx-ticket-form");
+  document.querySelectorAll("[data-tx-ticket]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      tForm.action = btn.dataset.txTicket;
+      document.getElementById("tx-ticket-title").textContent = "แก้ไขตั๋วงาน " + (btn.dataset.ticketNo || "");
+      tForm.step.value = btn.dataset.step || "1";
+      tForm.status.value = btn.dataset.status || "open";
+      tForm.dispatch.value = btn.dataset.dispatch || "send";
+      tForm.delivery_date.value = btn.dataset.date || "";
+      tForm.delivery_time.value = btn.dataset.time || "";
+      tForm.bp_code.value = btn.dataset.bp || "";
+      tForm.customer_name.value = btn.dataset.customer || "";
+      tForm.province.value = btn.dataset.province || "";
+      tForm.admin_note.value = btn.dataset.branch || "";
+      tForm.order_raw.value = btn.dataset.order || "";
+      tForm.item_name.value = btn.dataset.item || "";
+      tForm.sent_qty.value = btn.dataset.sent || "0";
+      tForm.excel_sent_qty.value = btn.dataset.excelSent || "0";
+      tForm.returned_qty.value = btn.dataset.returned;
+      tForm.reject_product_qty.value = btn.dataset.rejProd || "0";
+      tForm.reject_empty_qty.value = btn.dataset.rejEmpty || "0";
+      tForm.reject_product_note.value = btn.dataset.rejProdNote || "";
+      tForm.reject_empty_note.value = btn.dataset.rejEmptyNote || "";
+      tForm.plate.value = btn.dataset.plate || "";
+      tForm.do_number.value = btn.dataset.do || "";
+      tForm.driver_phone.value = btn.dataset.phone || "";
+      tForm.warehouse_name.value = btn.dataset.wh || "";
+      tForm.supervisor_name.value = btn.dataset.sup || "";
+      tForm.driver_name.value = btn.dataset.drv || "";
+      tForm.customer_signer.value = btn.dataset.custSign || "";
+      tForm.remark.value = btn.dataset.remark || "";
+      tForm.reason.value = "";
+      tModal.showModal();
+    });
+  });
+
+  var eModal = document.getElementById("tx-event-modal");
+  var eForm = document.getElementById("tx-event-form");
+  document.querySelectorAll("[data-tx-event]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      eForm.action = btn.dataset.txEvent;
+      document.getElementById("tx-event-title").textContent = "แก้ไขประวัติ #" + (btn.dataset.evId || "");
+      eForm.action.value = btn.dataset.evAction || "save";
+      eForm.role.value = btn.dataset.evRole || "";
+      eForm.actor_name.value = btn.dataset.evActor || "";
+      eForm.started_at.value = btn.dataset.evStarted || "";
+      eForm.created_at.value = btn.dataset.evCreated || "";
+      eForm.note.value = btn.dataset.evNote || "";
+      eModal.showModal();
+    });
+  });
+
+  var oModal = document.getElementById("tx-opening-modal");
+  var oForm = document.getElementById("tx-opening-form");
+  document.querySelectorAll("[data-tx-opening]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      oForm.action = btn.dataset.txOpening;
+      document.getElementById("tx-opening-title").textContent = "แก้ไขยอดยกมา " + (btn.dataset.opBp || "");
+      oForm.customer_name.value = btn.dataset.opName || "";
+      oForm.as_of_date.value = btn.dataset.opDate || "";
+      oForm.qty.value = btn.dataset.opQty || "0";
+      oForm.created_by.value = btn.dataset.opBy || "";
+      oForm.note.value = btn.dataset.opNote || "";
+      oModal.showModal();
+    });
+  });
+
+  var lModal = document.getElementById("tx-lock-modal");
+  var lForm = document.getElementById("tx-lock-form");
+  document.querySelectorAll("[data-tx-lock]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      lForm.action = btn.dataset.txLock;
+      document.getElementById("tx-lock-title").textContent = "แก้ไขงวดปิดบัญชี " + (btn.dataset.lkBp || "");
+      lForm.through_date.value = btn.dataset.lkDate || "";
+      lForm.locked_by.value = btn.dataset.lkBy || "";
+      lForm.note.value = btn.dataset.lkNote || "";
+      lModal.showModal();
+    });
+  });
+
+  var lnModal = document.getElementById("tx-line-modal");
+  var lnForm = document.getElementById("tx-line-form");
+  document.querySelectorAll("[data-tx-line]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      lnForm.action = btn.dataset.txLine;
+      document.getElementById("tx-line-title").textContent = "แก้ไขแถวแผนส่ง #" + (btn.dataset.lnId || "");
+      lnForm.delivery_date.value = btn.dataset.lnDate || "";
+      lnForm.bp_code.value = btn.dataset.lnBp || "";
+      lnForm.customer_name.value = btn.dataset.lnCustomer || "";
+      lnForm.item_name.value = btn.dataset.lnItem || "";
+      lnForm.qty.value = btn.dataset.lnQty || "0";
+      lnForm.province.value = btn.dataset.lnProv || "";
+      lnForm.order_raw.value = btn.dataset.lnOrder || "";
+      lnForm.ship_note.value = btn.dataset.lnNote || "";
+      lnForm.is_recirc.value = btn.dataset.lnRecirc || "1";
+      lnModal.showModal();
+    });
+  });
+})();
+</script>
+{% endblock %}

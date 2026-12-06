@@ -1,0 +1,26 @@
+{% if lock %}
+<div class="banner">
+  ปิดงวดถึง {{ lock.through_date|day }} โดย {{ lock.locked_by }}
+  {% if lock.note %} · {{ lock.note }}{% endif %}
+  การแก้เที่ยวในช่วงนี้ต้องกรอกเหตุผลการปรับปรุง
+  <label class="field">เหตุผลการปรับปรุง
+    <input id="adjust-reason" autocomplete="off" placeholder="เช่น นับผิดเมื่อวาน">
+  </label>
+</div>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var source = document.getElementById("adjust-reason");
+  if (!source) return;
+  document.querySelectorAll("form").forEach(function (form) {
+    form.addEventListener("submit", function () {
+      if (form.querySelector("[name=adjust_reason]")) return;
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "adjust_reason";
+      input.value = source.value;
+      form.appendChild(input);
+    });
+  });
+});
+</script>
+{% endif %}

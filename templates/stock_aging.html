@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide insight-page{% endblock %}
+{% block content %}
+<section class="ig-hero">
+  <div>
+    <p class="ig-kicker">การ์ดถัง</p>
+    <h1>อายุถังที่ยังอยู่ที่ลูกค้า</h1>
+    <p>รวมถังที่ส่งแล้วหักของที่รับคืนได้ แยกตามสาขา เรียงจากที่ค้างนานสุด</p>
+  </div>
+  <div class="ig-kpis">
+    <article><span>จุดที่ยังมีถัง</span><b id="aging-places">{{ board.places }}</b></article>
+    <article><span>ถังค้าง</span><b id="aging-drums">{{ board.drums|qty }}</b></article>
+  </div>
+</section>
+<section class="ig-card">
+  {% if not board.rows %}
+  <div class="ig-empty"><h3>ไม่มีถังค้าง</h3><p>ทุกเที่ยวที่บันทึกรับคืนแล้วหักลบจนเหลือศูนย์</p></div>
+  {% else %}
+  <header class="ig-card-head" style="flex-wrap:wrap;gap:10px">
+    <div>
+      <h2>รายการแยกตามลูกค้าและสาขา</h2>
+      <p>คลิกที่แถวเพื่อเปิดการ์ดถังของสาขานั้น</p>
+    </div>
+    <div class="aging-tools">
+      <input id="aging-search" type="search" placeholder="ค้นหาชื่อลูกค้า รหัส หรือสาขา..." style="min-width:220px;padding:7px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)">
+      <select id="aging-min" style="padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)" aria-label="กรองอายุถังค้าง">
+        <option value="0">ทุกช่วงอายุ</option>
+        <option value="7">ค้าง ≥ 7 วัน</option>
+        <option value="14">ค้าง ≥ 14 วัน</option>
+        <option value="30">ค้าง ≥ 30 วัน</option>
+      </select>
+    </div>
+  </header>
+  <div id="aging-list">
+  {% for row in board.rows %}
+  <a class="ig-item aging-row" href="{{ row.href }}" data-text="{{ (row.name ~ ' ' ~ row.branch ~ ' ' ~ row.bp)|lower }}" data-days="{{ row.oldest }}" data-drums="{{ row.drums }}">
+    <span><b>{{ row.name }}</b> · {{ row.branch }}<small style="display:block;color:var(--muted);font-weight:400">{{ row.bp }} · {{ row.trips }} เที่ยว</small></span>
+    <small>{{ row.drums|qty }} ถัง · นานสุด {{ row.oldest }} วัน</small>
+  </a>
+  {% endfor %}
+  </div>
+  <p class="ig-note" id="aging-empty" hidden>ไม่พบรายการที่ตรงกับคำค้นหา</p>
+  {% endif %}
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var search = document.getElementById("aging-search");
+  var minSel = document.getElementById("aging-min");
+  var rows = Array.prototype.slice.call(document.querySelectorAll(".aging-row"));
+  var empty = document.getElementById("aging-empty");
+  var placesNode = document.getElementById("aging-places");
+  var drumsNode = document.getElementById("aging-drums");
+  if (!search || !rows.length) return;
+  function filter() {
+    var q = (search.value || "").trim().toLowerCase();
+    var minDays = Number(minSel ? minSel.value : 0) || 0;
+    var places = 0;
+    var drums = 0;
+    rows.forEach(function (row) {
+      var textOk = !q || (row.dataset.text || "").indexOf(q) !== -1;
+      var daysOk = Number(row.dataset.days || 0) >= minDays;
+      var show = textOk && daysOk;
+      row.hidden = !show;
+      if (show) {
+        places += 1;
+        drums += Number(row.dataset.drums || 0);
+      }
+    });
+    if (empty) empty.hidden = places > 0;
+    if (placesNode) placesNode.textContent = places.toLocaleString("th-TH");
+    if (drumsNode) drumsNode.textContent = Math.round(drums).toLocaleString("th-TH");
+  }
+  search.addEventListener("input", filter);
+  if (minSel) minSel.addEventListener("change", filter);
+})();
+</script>
+{% endblock %}

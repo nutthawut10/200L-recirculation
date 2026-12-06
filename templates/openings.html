@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>ยอดถังยกมา</h1>
+  <p>อัปโหลดรายงาน 8.1.1 ยอดถังคงค้างที่ลูกค้า ระบบใช้จำนวนในไฟล์เป็นยอดยกมาของแต่ละรหัสลูกค้า</p>
+  <p class="hint">ไฟล์ต้องมีคอลัมน์ Code, Customer Name, Branch และ Qty (Drum) เที่ยวที่ส่งหลังวันในรายงานจะบวกลบจากยอดนี้</p>
+</section>
+
+<section class="panel">
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('openings_post') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="drop">
+      <input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+      <strong>วางไฟล์ยอดยกมา .xlsx</strong>
+      <span>หรือกดเพื่อเลือกไฟล์</span>
+    </label>
+    <button class="btn full" style="margin-top:12px" type="submit">บันทึกและใช้ยอดนี้</button>
+  </form>
+</section>
+
+{% if focus %}
+<section class="panel">
+  <div class="split">
+    <h2>{{ focus.original_name }}</h2>
+    {% if focus.is_latest %}<span class="pill ok">ใช้ตัวเลขนี้</span>{% endif %}
+  </div>
+  <p class="hint">{{ focus.uploaded_at|day }} {{ focus.uploaded_at.strftime("%H:%M") }}{% if focus.uploaded_by %} · {{ focus.uploaded_by }}{% endif %}</p>
+  <p>ณ วันที่ {{ focus.as_of_date|day }} · {{ focus.line_count }} ลูกค้า · รวม {{ focus.drum_total|qty }} ถัง</p>
+  {% for line in (focus.warning_text or "").splitlines() %}
+    {% if line %}<p>{{ line }}</p>{% endif %}
+  {% endfor %}
+  <p><a href="{{ url_for('openings_file', batch_id=focus.id) }}">ดาวน์โหลดไฟล์ต้นฉบับ</a></p>
+  {% if lines %}
+  <div class="table-wrap" style="margin-top:12px">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>รหัส</th>
+          <th>ลูกค้า</th>
+          <th>สาขา</th>
+          <th>จำนวน</th>
+          <th>เคลื่อนไหวล่าสุด</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for line in lines %}
+        <tr>
+          <td><a href="{{ url_for('stock_detail', bp_code=line.bp_code) }}">{{ line.bp_code }}</a></td>
+          <td class="wrap">{{ line.customer_name or "—" }}</td>
+          <td class="wrap">{{ line.branch or "—" }}</td>
+          <td>{{ line.qty|qty }}</td>
+          <td>{{ line.last_txn|day if line.last_txn else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% from "partials/pager.html" import pager with context %}
+  {{ pager(page, pages, total, start, end) }}
+  {% endif %}
+  <form method="post" action="{{ url_for('openings_delete', batch_id=focus.id) }}" style="margin-top:16px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirm" value="yes">
+    <label class="field">พิมพ์เลขรอบ {{ focus.id }} เพื่อลบไฟล์นี้และยอดที่มาจากรอบนี้
+      <input name="phrase" inputmode="numeric" autocomplete="off" required>
+    </label>
+    <button class="btn danger" type="submit">ลบรอบนี้</button>
+  </form>
+</section>
+{% endif %}
+
+{% for batch in batches %}
+  <a class="trip" href="{{ url_for('openings', batch=batch.id) }}">
+    <div class="trip-top">
+      <b>{{ batch.original_name }}</b>
+      {% if batch.is_latest %}<span class="pill ok">ใช้ตัวเลขนี้</span>{% endif %}
+    </div>
+    <p>{{ batch.uploaded_at|day }} · ณ {{ batch.as_of_date|day }} · {{ batch.line_count }} ลูกค้า · {{ batch.drum_total|qty }} ถัง</p>
+  </a>
+{% else %}
+  <section class="panel"><p>ยังไม่มีการนำเข้ายอดยกมา</p></section>
+{% endfor %}
+{% endblock %}

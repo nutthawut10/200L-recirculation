@@ -1,0 +1,336 @@
+{% extends "base.html" %}
+{% block body_class %}layout-field layout-job{% endblock %}
+{% block header %}
+<header class="topbar">
+  <a class="brand" href="{{ url_for('field_board', role=role) }}"><strong>กลับ</strong></a>
+  <nav class="nav-links"><span class="ticket-no">{{ ticket.ticket_no }}</span></nav>
+  <button type="button" class="theme-toggle top-theme" aria-pressed="false" aria-label="โหมดมืด"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v2M12 18.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3.5 12h2M18.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/><circle cx="12" cy="12" r="3.2"/></svg><span>โหมดมืด</span></button>
+  <form method="post" action="{{ url_for('logout') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="nav-exit" type="submit">ออก</button>
+  </form>
+</header>
+{% endblock %}
+{% block foot %}{% endblock %}
+{% block content %}
+<div class="job-desk">
+<div class="job-side">
+<section class="job-brief">
+  <div class="page-head">
+    <h1>{{ ticket.customer_name or "ลูกค้า" }}</h1>
+    <p>{{ ticket.delivery_date|day }} {{ ticket.delivery_time or "" }} · {{ ticket.province or "ไม่ระบุจังหวัด" }} · {{ ticket.order_raw or ticket.ticket_no }}</p>
+  </div>
+  {% if visit_url %}
+    <button class="btn ghost" id="copy-link" type="button" data-link="{{ visit_url }}">คัดลอกลิงก์คิวนี้</button>
+    <p class="hint">ส่งลิงก์นี้ให้คนที่ต้องกรอกขั้นนี้ ใช้ได้ 7 วัน โดยไม่ต้องเข้าเมนูทั้งระบบ</p>
+  {% endif %}
+  {% include "partials/lock_banner.html" %}
+  {% if role == 'customer' %}
+    <aside class="sale-callout">
+      <span>หมายเหตุจากพขร.</span>
+      <strong>{{ ticket.remark or "พขร.ยังไม่ได้บันทึกหมายเหตุ" }}</strong>
+    </aside>
+  {% elif ticket.admin_note %}
+    <aside class="sale-callout">
+      <span>ข้อความจากฝ่ายขาย</span>
+      <strong>{{ ticket.admin_note }}</strong>
+    </aside>
+  {% endif %}
+  {% if role != 'customer' and ticket.ship_note %}
+    <p class="erp-note">ไฟล์ ERP · {{ ticket.ship_note }}</p>
+  {% endif %}
+  {% if ticket.dispatch and ticket.dispatch != 'send' %}
+    {% set why = namespace(text='') %}
+    {% for event in ticket.events %}
+      {% if event.action in ['plan', 'dispatch'] and event.note %}{% set why.text = event.note %}{% endif %}
+    {% endfor %}
+    <div class="banner">{{ dispatch_label.get(ticket.dispatch) }}{% if why.text %} · {{ why.text }}{% endif %}</div>
+  {% endif %}
+  <p class="item-line">{{ ticket.item_name }}</p>
+  {% if plant and plant.branch %}
+    <p class="hint">สาขาในรายงานยกยอด: {{ plant.branch }}</p>
+  {% endif %}
+  <p class="row-actions"><a class="btn ghost slim" href="{{ url_for('ticket_detail', ticket_id=ticket.id) }}">เปิดตั๋วงาน</a></p>
+</section>
+{% if can_act or ticket.photos %}
+<div class="job-evidence">
+{% set manage = can_act %}
+{% set evidence_next = url_for('field_job', ticket_id=ticket.id, role=role) ~ '#evidence' %}
+{% include "partials/evidence.html" %}
+</div>
+{% endif %}
+</div>
+<div class="job-work">
+{% if not can_act %}
+  <div class="banner">ยังไม่ถึงคิวนี้ ตอนนี้อยู่{{ step_label.get(ticket.step) }}</div>
+{% else %}
+<form id="slip-picker" hidden></form>
+{% set reject_photos = namespace(n=0) %}
+{% for photo in ticket.photos or [] %}
+  {% set lower = (photo.rel_path or '')|lower %}
+  {% if lower.endswith('.jpg') or lower.endswith('.jpeg') or lower.endswith('.png') or lower.endswith('.webp') or lower.endswith('.mp4') or lower.endswith('.webm') or lower.endswith('.mov') %}
+    {% set reject_photos.n = reject_photos.n + 1 %}
+  {% endif %}
+{% endfor %}
+<form class="panel" id="job-form" method="post" data-draft="job-{{ ticket.id }}-{{ role }}-{{ ticket.step }}" data-photos="{{ reject_photos.n }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="field_role" value="{{ role }}">
+
+    <div class="sent-box">
+      <span>ถังที่ส่งเที่ยวนี้</span>
+      <b id="sent-read">{{ ticket.sent_qty|qty }}</b>
+    </div>
+    {% if brought is not none %}
+      <p class="hint">ยอดยกมา {{ brought|qty }} ใบ</p>
+    {% else %}
+      <p class="hint">ยังไม่มียอดยกมา{% if user.role in ['admin', 'sale', 'sc'] %} <a href="{{ url_for('stock_detail', bp_code=ticket.bp_code) }}">บันทึกที่การ์ดถัง</a>{% endif %}</p>
+    {% endif %}
+
+    {% if role == 'out' %}
+      {% set capture = 'plate' %}
+      {% include "partials/slip_capture.html" %}
+      <p class="pad-label">จำนวนที่คลังจ่าย</p>
+      <div class="pad" data-pad="sent_qty">
+        <button type="button" data-dir="-1">−</button>
+        <input name="sent_qty" inputmode="numeric" value="{{ ticket.sent_qty|int if ticket.sent_qty is not none else 0 }}">
+        <button type="button" data-dir="1">+</button>
+      </div>
+      <div class="job-fields">
+        <label class="field">ทะเบียนรถ<input name="plate" value="{{ ticket.plate or '' }}" autocomplete="off"></label>
+        <label class="field">ชื่อหัวหน้า<input name="supervisor_name" value="{{ ticket.supervisor_name or '' }}"></label>
+        <label class="field wide">หมายเหตุ<textarea id="job-note" name="note" placeholder="ถังแตก ถังหาย หรือเหตุผลที่ส่งกลับ"></textarea></label>
+      </div>
+    {% else %}
+      {% if role == 'driver' %}
+        {% set capture = 'slip' %}
+        {% include "partials/slip_capture.html" %}
+      {% endif %}
+      <p class="pad-label">ถังเปล่าที่รับคืน (ถังสมบูรณ์)</p>
+      <div class="pad" data-pad="returned_qty">
+        <button type="button" data-dir="-1">−</button>
+        <input name="returned_qty" inputmode="numeric" aria-label="ถังเปล่าที่รับคืน (ถังสมบูรณ์)" placeholder="ว่าง" value="{{ '' if ticket.returned_qty is none else ticket.returned_qty|int }}">
+        <button type="button" data-dir="1">+</button>
+      </div>
+      <div class="quick-qty" data-sent="{{ ticket.sent_qty|int if ticket.sent_qty is not none else 0 }}" data-opening="{% if brought is not none %}{{ brought|int }}{% endif %}">
+        <button type="button" class="btn ghost slim" data-fill="{{ ticket.sent_qty|int if ticket.sent_qty is not none else 0 }}">คืนครบตามส่ง ({{ ticket.sent_qty|qty }})</button>
+        <button type="button" class="btn ghost slim" data-fill="0">ไม่มีถังคืน (0)</button>
+        <span class="quick-left" id="job-left-preview"></span>
+      </div>
+      <p class="hint">ถ้าไม่มีถังคืน กดปุ่มไม่มีถังคืน (0) ช่องว่างยังไม่นับว่าเป็นศูนย์</p>
+      <p class="pad-label" id="full-reject-label">ตีคืนสินค้าเต็มถัง</p>
+      <div class="pad" id="full-reject-pad" data-pad="reject_product_qty">
+        <button type="button" data-dir="-1">−</button>
+        <input name="reject_product_qty" inputmode="numeric" value="{{ ticket.reject_product_qty|int if ticket.reject_product_qty else 0 }}">
+        <button type="button" data-dir="1">+</button>
+      </div>
+      <div class="fold{% if ticket.reject_product_qty %} open{% endif %}" id="full-reject-fold">
+        <label class="field">หมายเหตุตีคืนสินค้าเต็มถัง
+          <textarea id="full-reject-note" name="reject_product_note" placeholder="ระบุเหตุผลที่ตีคืนสินค้าเต็มถัง">{{ ticket.reject_product_note or '' }}</textarea>
+        </label>
+        <p class="full-reject-hint" id="full-reject-hint" hidden>ต้องใส่หมายเหตุตีคืนก่อนยืนยัน</p>
+      </div>
+      <p class="pad-label" id="empty-reject-label">ถังเปล่าแตกหรือสกปรก</p>
+      <div class="pad" id="empty-reject-pad" data-pad="reject_empty_qty">
+        <button type="button" data-dir="-1">−</button>
+        <input name="reject_empty_qty" inputmode="numeric" value="{{ ticket.reject_empty_qty|int if ticket.reject_empty_qty else 0 }}">
+        <button type="button" data-dir="1">+</button>
+      </div>
+      <div class="fold{% if ticket.reject_empty_qty %} open{% endif %}" id="empty-reject-fold">
+        <label class="field">หมายเหตุถังเปล่าแตกหรือสกปรก
+          <textarea id="empty-reject-note" name="reject_empty_note" placeholder="ระบุเหตุผลที่ถังแตกหรือสกปรก">{{ ticket.reject_empty_note or '' }}</textarea>
+        </label>
+        <p class="full-reject-hint" id="empty-reject-hint" hidden>ต้องใส่หมายเหตุถังแตกหรือสกปรกก่อนยืนยัน</p>
+      </div>
+      {% if role == 'driver' %}
+      <div class="job-fields">
+        <label class="field">ทะเบียนรถ<input name="plate" value="{{ ticket.plate or '' }}" autocomplete="off"></label>
+        <label class="field">เลขที่ DO<input name="do_number" value="{{ ticket.do_number or '' }}" autocomplete="off"></label>
+        <label class="field">เบอร์ส่งลิงก์ให้ลูกค้า<input name="driver_phone" value="{{ ticket.driver_phone or '' }}" inputmode="tel" placeholder="ต้องกรอกก่อนยืนยัน"></label>
+      </div>
+      {% endif %}
+    {% endif %}
+
+    <div class="job-fields">
+      <label class="field wide">ชื่อผู้บันทึก<input name="actor_name" required value="{{ user.display_name }}" autocomplete="name" placeholder="ชื่อที่ใช้ลงนาม"></label>
+    </div>
+    {% if role != 'out' %}
+    <input type="hidden" id="job-note" name="note" value="">
+    {% endif %}
+    <div class="field-actions">
+      <button class="btn big" name="action" value="accept" type="submit">ยืนยันยอด</button>
+      <button class="btn danger big" id="open-reject" type="button">ส่งกลับ</button>
+    </div>
+    <dialog class="reason-modal" id="reject-dialog" aria-labelledby="reject-title">
+      <div class="reason-body">
+        <h2 id="reject-title">ส่งกลับเที่ยวนี้</h2>
+        <p>ระบุเหตุผลสั้นๆ คนที่รับคิวต่อจะเห็นข้อความนี้</p>
+        <label class="field">เหตุผล
+          <textarea id="reject-reason" placeholder="จำนวนไม่ตรง หรือลูกค้าไม่รับ"></textarea>
+        </label>
+        <p class="reason-error" id="reject-error" hidden>ระบุเหตุผลที่ส่งกลับ</p>
+      </div>
+      <div class="reason-actions">
+        <button class="btn ghost" id="reject-cancel" type="button">ยกเลิก</button>
+        <button class="btn danger" id="reject-confirm" name="action" value="reject" type="submit">ส่งกลับ</button>
+      </div>
+    </dialog>
+</form>
+{% endif %}
+</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+var rejectDialog = document.getElementById("reject-dialog");
+var rejectReason = document.getElementById("reject-reason");
+var rejectError = document.getElementById("reject-error");
+var jobNote = document.getElementById("job-note");
+if (rejectDialog && rejectReason) {
+  document.getElementById("open-reject").addEventListener("click", function () {
+    if (jobNote && jobNote.value.trim() && !rejectReason.value.trim()) {
+      rejectReason.value = jobNote.value.trim();
+    }
+    rejectError.hidden = true;
+    rejectDialog.showModal();
+    rejectReason.focus();
+  });
+  document.getElementById("reject-cancel").addEventListener("click", function () {
+    rejectDialog.close();
+  });
+  rejectDialog.addEventListener("click", function (event) {
+    if (event.target === rejectDialog) rejectDialog.close();
+  });
+  document.getElementById("reject-confirm").addEventListener("click", function (event) {
+    var reason = rejectReason.value.trim();
+    if (!reason) {
+      event.preventDefault();
+      rejectError.hidden = false;
+      rejectReason.focus();
+      return;
+    }
+    if (jobNote) jobNote.value = reason;
+  });
+  var notice = document.getElementById("notice-modal");
+  if (notice && notice.textContent.indexOf("ระบุเหตุผลที่ส่งกลับ") !== -1) {
+    notice.dataset.handled = "1";
+    rejectDialog.showModal();
+    rejectReason.focus();
+  }
+}
+document.querySelectorAll(".pad").forEach(function (pad) {
+  const input = pad.querySelector("input");
+  pad.querySelectorAll("button").forEach(function (button) {
+    button.addEventListener("click", function () {
+      const current = input.value === "" ? 0 : Number(input.value);
+      const next = Math.max(0, current + Number(button.dataset.dir));
+      input.value = String(next);
+      if (input.name === "sent_qty") {
+        const shown = document.getElementById("sent-read");
+        if (shown) shown.textContent = next.toLocaleString("th-TH");
+      }
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+});
+var jobForm = document.getElementById("job-form");
+function bindQtyNote(inputName, padId, labelId, foldId, noteId, hintId) {
+  var input = document.querySelector("[name=" + inputName + "]");
+  var pad = document.getElementById(padId);
+  var label = document.getElementById(labelId);
+  var fold = document.getElementById(foldId);
+  var note = document.getElementById(noteId);
+  var hint = document.getElementById(hintId);
+  function on() {
+    if (!input) return false;
+    var qty = input.value === "" ? 0 : Number(input.value);
+    return qty > 0;
+  }
+  function paint() {
+    var active = on();
+    var missing = active && note && !note.value.trim();
+    if (pad) pad.classList.toggle("full-reject", active);
+    if (label) label.classList.toggle("full-reject", active);
+    if (fold) fold.classList.toggle("open", active);
+    if (note) note.classList.toggle("needs-note", missing);
+    if (hint) hint.hidden = !missing;
+  }
+  if (input) input.addEventListener("input", paint);
+  if (note) note.addEventListener("input", paint);
+  paint();
+  return { on: on, paint: paint, note: note };
+}
+var fullReject = bindQtyNote("reject_product_qty", "full-reject-pad", "full-reject-label", "full-reject-fold", "full-reject-note", "full-reject-hint");
+var emptyReject = bindQtyNote("reject_empty_qty", "empty-reject-pad", "empty-reject-label", "empty-reject-fold", "empty-reject-note", "empty-reject-hint");
+function rejectQty() {
+  return ["reject_product_qty", "reject_empty_qty"].reduce(function (total, name) {
+    var el = document.querySelector("#job-form [name=" + name + "]");
+    if (!el || el.value === "") return total;
+    var number = Number(el.value);
+    return total + (isNaN(number) ? 0 : number);
+  }, 0);
+}
+function rejectPhotoNeeded() {
+  if (!jobForm) return false;
+  return rejectQty() > 0 && Number(jobForm.dataset.photos || "0") <= 0;
+}
+function paintRejectPhoto() {
+  var need = rejectPhotoNeeded();
+  var hint = document.getElementById("reject-photo-hint");
+  var box = document.getElementById("evidence");
+  if (hint) hint.hidden = !need;
+  if (box) box.classList.toggle("needs-photo", need);
+}
+if (jobForm) jobForm.addEventListener("input", paintRejectPhoto);
+if (jobForm) {
+  jobForm.addEventListener("submit", function (event) {
+    var button = event.submitter;
+    if (button && button.value === "reject") return;
+    var pending = [fullReject, emptyReject].filter(function (item) {
+      return item.on() && item.note && !item.note.value.trim();
+    });
+    paintRejectPhoto();
+    if (pending.length) {
+      event.preventDefault();
+      pending.forEach(function (item) { item.paint(); });
+      pending[0].note.focus();
+      return;
+    }
+    if (!rejectPhotoNeeded()) return;
+    event.preventDefault();
+    var box = document.getElementById("evidence");
+    if (box) box.scrollIntoView({ behavior: "smooth", block: "center" });
+    var file = box && box.querySelector("input[type=file]");
+    if (file) file.focus();
+  });
+}
+paintRejectPhoto();
+(function () {
+  var quick = document.querySelector(".quick-qty");
+  var back = document.querySelector("#job-form [name=returned_qty]");
+  var preview = document.getElementById("job-left-preview");
+  if (!quick || !back) return;
+  var sent = Number(quick.dataset.sent || 0);
+  var opening = quick.dataset.opening === "" ? null : Number(quick.dataset.opening);
+  function paintLeft() {
+    if (!preview) return;
+    if (back.value === "") {
+      preview.textContent = "ยังไม่ใส่ยอดคืน";
+      return;
+    }
+    var returned = Number(back.value) || 0;
+    var left = sent - returned - rejectQty();
+    var text = "เที่ยวนี้เหลือที่ลูกค้า " + left.toLocaleString("th-TH") + " ใบ";
+    if (opening !== null) text += " · คงค้างถึงเที่ยวนี้ " + (opening + left).toLocaleString("th-TH") + " ใบ";
+    preview.textContent = text;
+  }
+  quick.querySelectorAll("[data-fill]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      back.value = btn.dataset.fill;
+      back.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+  if (jobForm) jobForm.addEventListener("input", paintLeft);
+  paintLeft();
+})();
+</script>
+{% endblock %}

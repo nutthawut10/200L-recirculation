@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block body_class %}insight-page{% endblock %}
+{% block content %}
+<section class="ig-hero">
+  <div>
+    <p class="ig-kicker">ปิดงวด {{ card.name or bp_code }}</p>
+    <h1>ตรวจก่อนปิดถึง {{ through|day }}</h1>
+    <p>ยังมีจุดที่ปิดแล้วยอดอาจไม่นิ่ง ติ๊กยืนยันทุกข้อที่แสดง แล้วค่อยปิดงวด</p>
+  </div>
+</section>
+<form class="ig-card lock-check" method="post" action="{{ url_for('stock_lock', bp_code=bp_code) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="through" value="{{ through.isoformat() }}">
+  <input type="hidden" name="locked_by" value="{{ locked_by }}">
+  <input type="hidden" name="note" value="{{ note }}">
+  {% if issues.open_count %}
+  <label class="lock-item">
+    <input type="checkbox" name="ack_open" value="yes" required>
+    <span>
+      <b>ยังมีเที่ยวที่ส่งตามแผนและยังไม่ปิด {{ issues.open_count }} เที่ยว</b>
+      <small>ปิดงวดได้ แต่การแก้เที่ยวเหล่านี้ทีหลังต้องใส่เหตุผล</small>
+      {% for row in issues.open %}
+      <em>{{ row.delivery_date|day }} · {{ row.customer_name or row.ticket_no }} · {{ row.ticket_no }} · {{ step_label.get(row.step) }}</em>
+      {% endfor %}
+      {% if issues.open_count > issues.open|length %}<em>และอีก {{ issues.open_count - issues.open|length }} เที่ยว</em>{% endif %}
+    </span>
+  </label>
+  {% endif %}
+  {% if issues.blank_count %}
+  <label class="lock-item">
+    <input type="checkbox" name="ack_blank" value="yes" required>
+    <span>
+      <b>มี {{ issues.blank_count }} เที่ยวที่เลยขั้นคนขับแล้ว แต่ยังไม่กรอกจำนวนรับคืน</b>
+      <small>ยอดคงค้างจะหยุดที่เที่ยวเหล่านี้จนกว่าจะกรอก</small>
+      {% for row in issues.blank %}
+      <em>{{ row.delivery_date|day }} · {{ row.ticket_no }} · ส่ง {{ row.sent_qty|qty }}</em>
+      {% endfor %}
+      {% if issues.blank_count > issues.blank|length %}<em>และอีก {{ issues.blank_count - issues.blank|length }} เที่ยว</em>{% endif %}
+    </span>
+  </label>
+  {% endif %}
+  {% if issues.negative %}
+  <label class="lock-item">
+    <input type="checkbox" name="ack_minus" value="yes" required>
+    <span>
+      <b>การ์ดติดลบ {{ issues.balance|qty }} ใบ</b>
+      <small>ตรวจยอดยกมา จำนวนรับคืน และตีคืนก่อนถือว่างวดนี้พร้อม</small>
+    </span>
+  </label>
+  {% endif %}
+  <div class="row-actions">
+    <button class="btn" type="submit">ยืนยันแล้วปิดงวด</button>
+    <a class="btn ghost" href="{{ url_for('stock_detail', bp_code=bp_code) }}">กลับไปตรวจการ์ด</a>
+  </div>
+</form>
+{% endblock %}

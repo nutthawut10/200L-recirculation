@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide guide-page{% endblock %}
+{% block content %}
+<section class="guide-hero">
+  <div>
+    <p class="eyebrow">คู่มือการใช้งานฉบับกระชับ</p>
+    <h1>ถัง 200 ลิตรเดินยังไงในระบบนี้</h1>
+    <p>สรุปครบในหน้าเดียว ตั้งแต่สมการคิดยอด การเดินงาน 8 ขั้นตอนแบบเคลื่อนไหว และหน้าที่ของแต่ละตำแหน่ง</p>
+  </div>
+  <div class="guide-hero-pills">
+    <a href="#trip" class="hero-pill primary">1. แอนิเมชัน 8 ขั้นตอน</a>
+    <a href="#count" class="hero-pill">2. สูตรคำนวณถัง</a>
+    <a href="#roles" class="hero-pill">3. ใครทำอะไรที่เมนูไหน</a>
+  </div>
+</section>
+
+<section class="panel" id="trip">
+  <div class="flow-player" id="flow-player" data-step="1" style="margin:0">
+    <header class="flow-player-head">
+      <div>
+        <span class="flow-kicker">1 เที่ยว = 1 ใบงาน เดินต่อกัน 8 ขั้น</span>
+        <h3>กดเลือกขั้นที่อยากดู หรือปล่อยให้เล่นอัตโนมัติ</h3>
+      </div>
+      <div class="flow-controls">
+        <button type="button" class="flow-btn" data-flow-prev aria-label="ขั้นก่อนหน้า">‹ ก่อนหน้า</button>
+        <button type="button" class="flow-btn primary" data-flow-play aria-pressed="true">กำลังเล่นอัตโนมัติ</button>
+        <button type="button" class="flow-btn" data-flow-next aria-label="ขั้นถัดไป">ถัดไป ›</button>
+      </div>
+    </header>
+
+    <div class="flow-rail" role="tablist" aria-label="ขั้นตอนทั้งแปด">
+      <div class="flow-rail-bar"><i id="flow-rail-fill"></i></div>
+      <button type="button" class="flow-stop on" data-flow-step="1" role="tab" aria-selected="true"><em>1</em><span>ฝ่ายขาย</span><b>ดึงแผน</b></button>
+      <button type="button" class="flow-stop" data-flow-step="2" role="tab" aria-selected="false"><em>2</em><span>ฝ่ายขาย</span><b>ส่งคลัง</b></button>
+      <button type="button" class="flow-stop" data-flow-step="3" role="tab" aria-selected="false"><em>3</em><span>SC จ่าย</span><b>ถ่ายทะเบียน</b></button>
+      <button type="button" class="flow-stop" data-flow-step="4" role="tab" aria-selected="false"><em>4</em><span>พขร.</span><b>ถ่ายใบส่ง</b></button>
+      <button type="button" class="flow-stop" data-flow-step="5" role="tab" aria-selected="false"><em>5</em><span>ลูกค้า</span><b>ตรวจรับ</b></button>
+      <button type="button" class="flow-stop" data-flow-step="6" role="tab" aria-selected="false"><em>6</em><span>SC รับ</span><b>รับเข้าคลัง</b></button>
+      <button type="button" class="flow-stop" data-flow-step="7" role="tab" aria-selected="false"><em>7</em><span>ระบบ</span><b>แจ้งขาย</b></button>
+      <button type="button" class="flow-stop" data-flow-step="8" role="tab" aria-selected="false"><em>8</em><span>ระบบ</span><b>ปิดการ์ด</b></button>
+    </div>
+
+    <div class="flow-stage">
+      <article class="flow-scene on" data-scene="1">
+        <div class="flow-art scene-import" aria-hidden="true">
+          <div class="art-card file-card">
+            <span class="art-tag">Excel ERP</span>
+            <b>Pack Oil Plan</b>
+            <div class="art-lines"><i></i><i></i><i></i></div>
+          </div>
+          <div class="art-stream"><span></span><span></span><span></span></div>
+          <div class="art-split">
+            <div class="art-box ok"><b>ถังหมุนเวียน 200L</b><small>สร้างตั๋วอัตโนมัติ</small></div>
+            <div class="art-box muted"><b>ถังทดแทน / ขนาดอื่น</b><small>แยกไปแท็บไม่นับถัง</small></div>
+          </div>
+        </div>
+        <div class="flow-explain">
+          <div class="flow-badges"><span class="badge-step">ขั้น 1</span><span class="badge-role">ฝ่ายขาย</span><span class="badge-menu">เมนู: ไฟล์แผน</span></div>
+          <h4>นำเข้าไฟล์แผนส่งประจำวัน</h4>
+          <p>อัปโหลดไฟล์ Excel จาก ERP ระบบคัดเฉพาะถังหมุนเวียน 200 ลิตรมาออกตั๋ว ส่วนถังทดแทนหรือขนาดอื่นจะถูกแยกไปแท็บไม่นับถังอัตโนมัติ</p>
+          <ul class="flow-points">
+            <li><b>ทำที่ไหน:</b> เมนูไฟล์แผน → นำเข้าไฟล์ใหม่</li>
+            <li><b>ผลลัพธ์:</b> ได้ตั๋วรายเที่ยวพร้อมให้ฝ่ายขายตรวจสอบ</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="flow-scene" data-scene="2">
+        <div class="flow-art scene-release" aria-hidden="true">
+          <div class="art-ticket">
+            <span class="art-tag">DR-261016</span>
+            <b>ตั๋วส่งถัง 60 ใบ</b>
+            <small>ระบุสาขาที่ส่ง</small>
+            <div class="art-stamp">ส่งต่อคลัง ✓</div>
+          </div>
+          <div class="art-stream"><span></span><span></span><span></span></div>
+          <div class="art-lane">
+            <span>คิวหน้างาน</span>
+            <b>เลน SC จ่าย</b>
+            <small>พร้อมจัดถังขึ้นรถ</small>
+          </div>
+        </div>
+        <div class="flow-explain">
+          <div class="flow-badges"><span class="badge-step">ขั้น 2</span><span class="badge-role">ฝ่ายขาย</span><span class="badge-menu">เมนู: หน้างาน (เลนขาย)</span></div>
+          <h4>เลือกสาขา แล้วส่งต่อเข้าคลัง</h4>
+          <p>ตรวจรายการที่จะส่งจริง เลือกหรือพิมพ์เพิ่มสาขาของลูกค้า แล้วกดส่งต่อคลัง เที่ยวที่ระงับจะค้างไว้ที่เลนขาย ไม่ไหลไปกวนคลัง</p>
+          <ul class="flow-points">
+            <li><b>ทำที่ไหน:</b> เมนูหน้างาน (เลนฝ่ายขาย) หรือในใบตั๋ว</li>
+            <li><b>ผลลัพธ์:</b> งานย้ายเข้าคิว SC จ่าย และเริ่มจับเวลาตามเกณฑ์ SLA</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="flow-scene" data-scene="3">
+        <div class="flow-art scene-plate" aria-hidden="true">
+          <div class="art-plate">
+            <i class="scan-beam"></i>
+            <span class="plate-sub">ป้ายทะเบียนรถ</span>
+            <b>กท 7608</b>
+            <small>OCR อ่านอักษรไทย + ตัวเลข</small>
+          </div>
+          <div class="art-drums">
+            <div class="drum-icon">200L</div>
+            <div class="drum-icon">200L</div>
+            <b>จ่ายจริง 60 ใบ</b>
+          </div>
+        </div>
+        <div class="flow-explain">
+          <div class="flow-badges"><span class="badge-step">ขั้น 3</span><span class="badge-role">SC คลังจ่าย</span><span class="badge-warn">ต้องมีรูปป้ายทะเบียน</span></div>
+          <h4>ถ่ายป้ายทะเบียนรถ และยืนยันจำนวนจ่าย</h4>
+          <p>SC ถ่ายรูปป้ายทะเบียน ระบบอ่านหมวดอักษรไทยและเลขทะเบียนให้อัตโนมัติ (ขั้นนี้ไม่ต้องกรอกเลข DO) ตรวจจำนวนถังที่ขึ้นรถแล้วกดยืนยัน</p>
+          <ul class="flow-points">
+            <li><b>เงื่อนไขสำคัญ:</b> ต้องถ่ายรูปป้ายทะเบียนก่อนจึงจะกดยืนยันยอดได้</li>
+            <li><b>ตรวจทาน:</b> หากทะเบียนที่อ่านได้ไม่ตรงตั๋ว ระบบจะขึ้นแถบแจ้งให้ตรวจ</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="flow-scene" data-scene="4">
+        <div class="flow-art scene-slip" aria-hidden="true">
+          <div class="art-slip">
+            <i class="scan-beam"></i>
+            <span class="art-tag">ใบส่งสินค้า</span>
+            <b>DO · จำนวน · ทะเบียน</b>
+            <small>เติมลงฟอร์มอัตโนมัติ</small>
+          </div>
+          <div class="art-return">
+            <div class="counter-box"><span>−</span><b>10</b><span>+</span></div>
+            <small>ถังเปล่ารับคืน + ลิงก์ลูกค้า</small>
+          </div>
+        </div>
+        <div class="flow-explain">
+          <div class="flow-badges"><span class="badge-step">ขั้น 4</span><span class="badge-role">พขร. ขนส่ง</span><span class="badge-warn">ต้องมีรูปใบส่งสินค้า</span></div>
+          <h4>ถ่ายใบส่งสินค้า กรอกถังคืน แล้วส่งลิงก์ให้ลูกค้า</h4>
+          <p>ถึงหน้างานลูกค้า พขร.ถ่ายใบส่งสินค้าให้ระบบเติมเลข DO จำนวน และทะเบียน กรอกจำนวนถังเปล่าที่รับคืน (ไม่มีให้ใส่ 0 ห้ามเว้นว่าง) แล้วส่งลิงก์ให้ลูกค้า</p>
+          <ul class="flow-points">
+            <li><b>เงื่อนไขสำคัญ:</b> ต้องถ่ายใบส่งสินค้า และถ้ามียอดตีคืนต้องแนบรูปหลักฐาน</li>
+            <li><b>ผลลัพธ์:</b> ได้ลิงก์ส่งให้ลูกค้ากดตรวจรับได้ทันทีโดยไม่ต้องล็อกอิน</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="flow-scene" data-scene="5">
+        <div class="flow-art scene-customer" aria-hidden="true">
+          <div class="art-phone">
+            <span class="art-tag">ลิงก์เฉพาะเที่ยว (7 วัน)</span>
+            <b>ส่ง 60 · คืน 10 ใบ</b>
+            <div class="phone-actions">
+              <span class="btn-ok">ยืนยันยอด ✓</span>
+              <span class="btn-back">ส่งกลับให้แก้ ↺</span>
+            </div>
+          </div>
+          <div class="art-loopback">
+            <span>ถ้าตัวเลขไม่ตรง</span>
+            <b>ตีกลับไปขั้น 4</b>
+            <small>พขร.แก้บนใบเดิม</small>
+          </div>
+        </div>
+        <div class="flow-explain">
+          <div class="flow-badges"><span class="badge-step">ขั้น 5</span><span class="badge-role">ลูกค้า</span><span class="badge-menu">ลิงก์หน้างาน / การ์ดถัง</span></div>
+          <h4>ลูกค้าตรวจยอดรับ-คืน หรือส่งกลับให้แก้ไข</h4>
+          <p>ลูกค้าเปิดลิงก์จากพขร. ตรวจจำนวนส่งและถังเปล่าที่คืน ถ้าตรงกดยืนยันยอด ถ้าไม่ตรงกดส่งกลับให้พขร.แก้บนใบเดิมได้ทันที</p>
+          <ul class="flow-points">
+            <li><b>บัญชีลูกค้า:</b> ล็อกอินเข้ามาดูการ์ดถังและเที่ยวที่ยังไม่ปิดของรหัสตัวเองได้</li>
+            <li><b>ความปลอดภัย:</b> เห็นเฉพาะข้อมูลของรหัสบริษัทตัวเองเท่านั้น</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="flow-scene" data-scene="6">
+        <div class="flow-art scene-checkin" aria-hidden="true">
+          <div class="art-truck">
+            <span>รถกลับถึงโรงงาน</span>
+            <b>ถังเปล่า 10 ใบ</b>
+            <small>เทียบยอดที่ลูกค้ายืนยัน</small>
+          </div>
+          <div class="art-stream"><span></span><span></span><span></span></div>
+          <div class="art-check">
+            <b>SC รับคืนเข้าคลัง ✓</b>
+            <small>จบงานภาคสนาม</small>
+          </div>
+        </div>
+        <div class="flow-explain">
+          <div class="flow-badges"><span class="badge-step">ขั้น 6</span><span class="badge-role">SC คลังรับคืน</span><span class="badge-menu">เมนู: หน้างาน (เลน SC รับ)</span></div>
+          <h4>รถกลับเข้าโรงงาน SC ตรวจรับถังเข้าคลัง</h4>
+          <p>SC รับคืนตรวจนับถังเปล่า ถังเสีย และสินค้าตีคืนที่กลับมาจริงเทียบกับยอดในระบบ แล้วกดยืนยันรับคืนเพื่อปิดงานภาคสนาม</p>
+          <ul class="flow-points">
+            <li><b>ทำที่ไหน:</b> เมนูหน้างาน (เลน SC รับคืน)</li>
+            <li><b>ถ้าไม่ตรง:</b> กดส่งกลับพร้อมระบุเหตุผลเพื่อทบทวนยอด</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="flow-scene" data-scene="7">
+        <div class="flow-art scene-notify" aria-hidden="true">
+          <div class="art-log">
+            <span class="art-tag">บันทึกอัตโนมัติ</span>
+            <b>แจ้งฝ่ายขายแล้ว ✓</b>
+            <small>ประทับเวลาในตั๋ว</small>
+          </div>
+          <div class="art-bell">
+            <i>🔔</i>
+            <span>แจ้งเตือนในเว็บ</span>
+            <small>ไม่ส่งอีเมล/LINE ออกนอกเว็บ</small>
+          </div>
+        </div>
+        <div class="flow-explain">
+          <div class="flow-badges"><span class="badge-step">ขั้น 7</span><span class="badge-role">ระบบอัตโนมัติ</span><span class="badge-ok">บันทึกในระบบ</span></div>
+          <h4>บันทึกแจ้งฝ่ายขายในระบบอัตโนมัติ</h4>
+          <p>เมื่อคลังรับคืนยืนยัน ระบบประทับเวลาแจ้งฝ่ายขายลงในประวัติตั๋วและแจ้งเตือนภายในเว็บทันที โดยไม่ส่งอีเมลหรือ LINE ออกนอกระบบ</p>
+          <ul class="flow-points">
+            <li><b>ไม่ต้องกดซ้ำ:</b> ระบบเดินขั้นที่ 7 ต่อเนื่องให้อัตโนมัติ</li>
+            <li><b>ตรวจสอบ:</b> ดูเวลาย้อนหลังได้ในตารางระยะเวลาแต่ละสถานะของตั๋ว</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="flow-scene" data-scene="8">
+        <div class="flow-art scene-card" aria-hidden="true">
+          <div class="art-calc">
+            <span>การ์ดถังสาขา</span>
+            <b>83 + 60 − 10 = 133</b>
+            <small>ยกมา + ส่ง − รับคืน − ตีคืน</small>
+          </div>
+          <div class="art-closed">
+            <b>ปิดเที่ยวสมบูรณ์ ✓</b>
+            <small>สรุปเวลาเข้า SLA</small>
+          </div>
+        </div>
+        <div class="flow-explain">
+          <div class="flow-badges"><span class="badge-step">ขั้น 8</span><span class="badge-role">ปิดงานสมบูรณ์</span><span class="badge-ok">อัปเดตการ์ดถัง</span></div>
+          <h4>ปิดเที่ยว อัปเดตการ์ดถัง และวิเคราะห์เวลา</h4>
+          <p>ระบบปิดตั๋วเป็นเสร็จสมบูรณ์ นำยอดไปบวกลบในการ์ดถังของลูกค้าและสาขานั้นทันที พร้อมคำนวณเวลาที่ใช้ในแต่ละขั้นเทียบเกณฑ์สายใกล้/สายไกล</p>
+          <ul class="flow-points">
+            <li><b>ยอดสต็อก:</b> อัปเดตเข้าการ์ดถังและหน้าอายุถังค้างรายสาขาทันที</li>
+            <li><b>วิเคราะห์เวลา:</b> ถ้าขั้นไหนช้าหรือกดรวบยอดไวผิดปกติจะแสดงที่หน้าจุดผิดปกติ</li>
+          </ul>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<div class="guide-grid">
+  <section class="panel" id="count">
+    <span class="flow-kicker">สูตรเดียวทั้งระบบ</span>
+    <h2>วิธีคำนวณถังคงเหลือที่ลูกค้า</h2>
+    <p>คิดจากยอดยกมาล่าสุด แล้วบวกลบทุกเที่ยวที่บันทึกไว้ แยกตามสาขาที่ส่ง</p>
+    <div class="guide-formula">
+      <div><b>83</b><small>ยกมา</small></div>
+      <span>+</span>
+      <div><b>30</b><small>ส่งไป</small></div>
+      <span>−</span>
+      <div><b>10</b><small>คืนถังดี</small></div>
+      <span>−</span>
+      <div><b>2</b><small>ตีคืน/ถังเสีย</small></div>
+      <span>=</span>
+      <div class="total"><b>101</b><small>คงเหลือที่ลูกค้า</small></div>
+    </div>
+    <ul class="guide-compact-list">
+      <li><b>ไม่มีถังคืนต้องใส่ 0:</b> ถ้าปล่อยช่องรับคืนว่าง ระบบจะถือว่ายังไม่กรอกและบล็อกการสรุปยอดการ์ด</li>
+      <li><b>แยกตามสาขา:</b> สาขาหลักถือยอดยกมา สาขาที่เพิ่มใหม่เริ่มที่ 0 และผลรวมทุกสาขาเท่ากับยอดรวมบริษัท</li>
+      <li><b>ถังไม่นับ:</b> ถังทดแทนหรือขนาดอื่นถูกแยกตั้งแต่ตอนนำเข้าไฟล์ ไม่นำมาปนในการ์ด</li>
+    </ul>
+  </section>
+
+  <section class="panel" id="roles">
+    <span class="flow-kicker">หน้าที่และเมนูที่ใช้จริง</span>
+    <h2>แต่ละตำแหน่งต้องเปิดหน้าไหน</h2>
+    <p>ทุกคนทำงานบนตั๋วใบเดียวกัน แต่เปิดคนละเลนตามคิวของตัวเอง</p>
+    <div class="guide-role-list">
+      <div class="guide-role-item">
+        <span class="role-chip">ฝ่ายขาย</span>
+        <div>
+          <b>ไฟล์แผน · หน้างาน (เลนขาย) · การ์ดถัง</b>
+          <small>นำเข้าแผนส่ง เลือกสาขา กดส่งต่อเข้าคลัง และติดตามถังค้าง</small>
+        </div>
+      </div>
+      <div class="guide-role-item">
+        <span class="role-chip">SC คลัง</span>
+        <div>
+          <b>หน้างาน (เลน SC จ่าย / SC รับ)</b>
+          <small>ขาออกถ่ายป้ายทะเบียนรถก่อนยืนยันจ่าย · ขากลับตรวจรับถังเปล่าเข้าคลัง</small>
+        </div>
+      </div>
+      <div class="guide-role-item">
+        <span class="role-chip">พขร. ขนส่ง</span>
+        <div>
+          <b>หน้างาน (เลนขนส่ง)</b>
+          <small>ถ่ายใบส่งสินค้าให้ระบบเติม DO/จำนวน/ทะเบียน กรอกถังคืน แล้วส่งลิงก์ให้ลูกค้า</small>
+        </div>
+      </div>
+      <div class="guide-role-item">
+        <span class="role-chip">ลูกค้า</span>
+        <div>
+          <b>ลิงก์ตรวจรับ · การ์ดถังของฉัน</b>
+          <small>กดยืนยันยอดหรือส่งกลับให้พขร.แก้ และเปิดดูการ์ดถังกับเที่ยวค้างของบริษัทตัวเอง</small>
+        </div>
+      </div>
+      <div class="guide-role-item">
+        <span class="role-chip">ผู้ดูแล</span>
+        <div>
+          <b>จุดผิดปกติ · เกณฑ์เวลา · ผู้ใช้</b>
+          <small>ดูสรุปงานค้าง ค่าที่อ่านไม่ตรงตั๋ว และตั้งชั่วโมง SLA แยกจังหวัดสายใกล้/สายไกล</small>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block body_class %}insight-page note-page{% endblock %}
+{% block content %}
+<section class="ig-hero">
+  <div>
+    <p class="ig-kicker">งานที่ต้องรู้</p>
+    <h1>แจ้งเตือน</h1>
+    <p>กดรายการเพื่อเปิดงานนั้น ระบบจะถือว่าอ่านแล้ว กระดิ่งนับเฉพาะรายการที่เที่ยวยังอยู่ขั้นนั้น{% if fresh > live %} · อีก {{ fresh - live }} รายการผ่านขั้นไปแล้ว{% endif %}</p>
+  </div>
+  <div class="ig-kpis">
+    <article>
+      <span>ยังเป็นคิว</span>
+      <b>{{ live }}</b>
+    </article>
+    <article>
+      <span>ที่แสดง</span>
+      <b>{{ shown }}</b>
+    </article>
+  </div>
+</section>
+
+{% if groups %}
+<div class="note-tools">
+  <div class="ig-seg" role="tablist" aria-label="กรองแจ้งเตือน">
+    <button type="button" class="{% if live %}on{% endif %}" data-note-filter="live">ยังเป็นคิว {{ live }}</button>
+    <button type="button" class="{% if not live %}on{% endif %}" data-note-filter="all">ทั้งหมด {{ shown }}</button>
+    <button type="button" data-note-filter="read">อ่านแล้ว {{ shown - fresh }}</button>
+  </div>
+  {% if fresh %}
+  <form method="post" action="{{ url_for('notifications_read') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn slim ghost" type="submit">ทำเครื่องหมายว่าอ่านแล้วทั้งหมด</button>
+  </form>
+  {% endif %}
+</div>
+
+{% for group in groups %}
+<section class="ig-card note-group" {% if live and not group.has_live %}hidden{% endif %}>
+  <header class="ig-card-head">
+    <div>
+      <h2>{% if group.when == 'today' %}วันนี้{% elif group.when == 'yesterday' %}เมื่อวาน{% else %}{{ group.day|day }}{% endif %}</h2>
+      <p>{% if group.when != 'older' %}{{ group.day|day }} · {% endif %}{{ group["items"]|length }} รายการ</p>
+    </div>
+  </header>
+  {% for item in group["items"] %}
+  <article class="note-card{% if item.live %} is-live{% endif %}{% if item.new %} is-new{% endif %}" {% if live and not item.live %}hidden{% endif %}>
+    <a href="{{ url_for('notification_open', note_id=item.id) }}">
+      <span class="note-badge tone-{{ item.tone }}">{{ item.label }}</span>
+      <span class="note-when">
+        {% if item.live %}<b>ยังเป็นคิว</b>{% elif item.new %}<b class="stale">ผ่านไปแล้ว</b>{% endif %}
+        <time>{{ item.time }}</time>
+      </span>
+      <strong>{{ item.who }}</strong>
+      {% if item.meta %}<p>{{ item.meta }}</p>{% endif %}
+    </a>
+  </article>
+  {% endfor %}
+</section>
+{% endfor %}
+<p class="note-filter-empty" hidden>ไม่มีรายการในมุมนี้</p>
+{% else %}
+<section class="ig-card">
+  <p class="page-card-empty">ยังไม่มีการแจ้งเตือน เมื่อถึงคิวของบทบาทนี้ รายการจะมาอยู่ที่นี่ เช่น คลังต้องตรวจจำนวน หรือคนขับต้องบันทึกถังคืน</p>
+</section>
+{% endif %}
+<script>
+document.querySelectorAll("[data-note-filter]").forEach(function (button) {
+  button.addEventListener("click", function () {
+    var mode = button.getAttribute("data-note-filter");
+    document.querySelectorAll("[data-note-filter]").forEach(function (item) {
+      item.classList.toggle("on", item === button);
+    });
+    document.querySelectorAll(".note-card").forEach(function (card) {
+      var fresh = card.classList.contains("is-new");
+      var due = card.classList.contains("is-live");
+      card.hidden = mode === "live" ? !due : mode === "read" ? fresh : false;
+    });
+    document.querySelectorAll(".note-group").forEach(function (group) {
+      group.hidden = !group.querySelector(".note-card:not([hidden])");
+    });
+    var empty = document.querySelector(".note-filter-empty");
+    if (empty) empty.hidden = !!document.querySelector(".note-card:not([hidden])");
+  });
+});
+</script>
+{% endblock %}

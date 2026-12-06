@@ -1,0 +1,30 @@
+{% macro pager(page, pages, total, start, end, key='page') %}
+  {% if pages and pages > 1 %}
+  <nav class="pager" aria-label="เลื่อนหน้า">
+    <span>{% if total %}แสดง {{ start }}–{{ end }} จาก {{ total }}{% endif %}</span>
+    <div>
+      {% if page > 1 %}
+        <a href="{{ pager_href(page - 1, key) }}">ก่อนหน้า</a>
+      {% else %}
+        <span>ก่อนหน้า</span>
+      {% endif %}
+      {% for number in page_window(page, pages) %}
+        {% if number == 0 %}
+          <span>…</span>
+        {% elif number == page %}
+          <b>{{ number }}</b>
+        {% else %}
+          <a href="{{ pager_href(number, key) }}">{{ number }}</a>
+        {% endif %}
+      {% endfor %}
+      {% if page < pages %}
+        <a href="{{ pager_href(page + 1, key) }}">ถัดไป</a>
+      {% else %}
+        <span>ถัดไป</span>
+      {% endif %}
+    </div>
+  </nav>
+  {% elif total %}
+  <p class="hint list-count">ทั้งหมด {{ total }} รายการ</p>
+  {% endif %}
+{% endmacro %}

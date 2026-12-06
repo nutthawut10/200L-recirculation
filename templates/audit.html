@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "partials/pager.html" import pager with context %}
+{% block body_class %}layout-wide{% endblock %}
+{% block content %}
+<section class="page-card">
+<header class="page-card-head">
+  <div>
+    <h1>บันทึกการทำ</h1>
+    <p>ดูได้เฉพาะผู้ดูแล เก็บว่าใครทำอะไรกับเที่ยว ไฟล์ และบัญชี รหัสผ่านไม่ถูกเก็บในบันทึกนี้</p>
+  </div>
+</header>
+
+<form class="audit-bar" method="get" action="{{ url_for('audit') }}">
+  <select name="action" aria-label="ประเภท">
+    <option value="">ทุกประเภท</option>
+    {% for key in actions %}
+    <option value="{{ key }}" {% if action == key %}selected{% endif %}>{{ audit_label.get(key, key) }}</option>
+    {% endfor %}
+  </select>
+  <select name="role" aria-label="บทบาท">
+    <option value="">ทุกบทบาท</option>
+    {% for key in roles %}
+    <option value="{{ key }}" {% if role == key %}selected{% endif %}>{{ role_label.get(key, key) }}</option>
+    {% endfor %}
+  </select>
+  <input type="search" name="q" value="{{ q }}" placeholder="คนทำ เป้าหมาย หรือรายละเอียด" aria-label="ค้นบันทึก">
+  <input type="date" name="date_from" value="{{ date_from }}" aria-label="ตั้งแต่วันที่">
+  <input type="date" name="date_to" value="{{ date_to }}" aria-label="ถึงวันที่">
+  <button class="btn slim" type="submit">กรอง</button>
+</form>
+
+<div class="table-scroll">
+  <table class="audit-table">
+    <thead>
+      <tr>
+        <th>เวลา</th>
+        <th>คนทำ</th>
+        <th>การกระทำ</th>
+        <th>เป้าหมาย</th>
+        <th>รายละเอียด</th>
+        <th>เครื่อง</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td data-k="เวลา">{{ row.created_at|day }}<small>{{ row.created_at.strftime('%H:%M') }}</small></td>
+        <td data-k="คนทำ">{{ row.actor_name or '—' }}<small>{{ role_label.get(row.role, row.role or '') }}</small></td>
+        <td data-k="การกระทำ">{{ audit_label.get(row.action, row.action) }}</td>
+        <td data-k="เป้าหมาย">
+          {% if row.href and row.href.startswith('/') and not row.href.startswith('//') %}
+          <a href="{{ row.href }}">{{ row.target or 'เปิด' }}</a>
+          {% else %}
+          {{ row.target or '—' }}
+          {% endif %}
+        </td>
+        <td class="audit-note" data-k="รายละเอียด">{{ row.note or '—' }}</td>
+        <td data-k="เครื่อง">{{ row.ip or '—' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6">ไม่พบบันทึกตามเงื่อนไขนี้</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{{ pager(page, pages, total, start, end) }}
+</section>
+{% endblock %}

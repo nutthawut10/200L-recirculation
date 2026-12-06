@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>แก้ไฟล์รอบ #{{ batch.id }}</h1>
+  <p>{{ batch.original_name }}</p>
+  <p class="hint"><a href="{{ url_for('data_table', batch=batch.id) }}#rows">กลับไปดูแถวของรอบนี้</a></p>
+</section>
+
+<section class="panel">
+  <p class="hint">
+    นำเข้า {{ batch.uploaded_at|day }} {{ batch.uploaded_at.strftime("%H:%M") }}
+    {% if batch.uploaded_by %}โดย {{ batch.uploaded_by }}{% endif %}
+    · {{ batch.line_count or 0 }} แถว · {{ batch.drum_count or 0 }} เที่ยวถัง · {{ batch.sheet_count or 0 }} ชีต
+  </p>
+  {% if batch.report_from %}
+    <p>วันที่ในแผน {{ batch.report_from|day }}{% if batch.report_to and batch.report_to != batch.report_from %} – {{ batch.report_to|day }}{% endif %}</p>
+  {% endif %}
+  {% if batch.updated_at %}
+    <p class="hint">แก้ล่าสุด {{ batch.updated_at|day }} {{ batch.updated_at.strftime("%H:%M") }}{% if batch.updated_by %} โดย {{ batch.updated_by }}{% endif %}</p>
+  {% endif %}
+  {% if not file_ok %}
+    <p>ไม่พบไฟล์ต้นฉบับบนเซิร์ฟเวอร์ เลือกไฟล์ .xlsx ใหม่เพื่อใส่กลับเข้ารอบนี้</p>
+  {% else %}
+    <p><a href="{{ url_for('upload_file', batch_id=batch.id) }}">ดาวน์โหลดไฟล์ต้นฉบับ</a> · <a href="{{ url_for('excel_sheet', batch=batch.id) }}">เปิดตาราง Excel</a></p>
+  {% endif %}
+  {% for line in (batch.warning_text or "").splitlines() %}
+    {% if line %}<p class="hint">{{ line }}</p>{% endif %}
+  {% endfor %}
+  <form method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field">ชื่อไฟล์ที่แสดง
+      <input name="original_name" value="{{ batch.original_name }}" required maxlength="255" autocomplete="off">
+    </label>
+    <label class="field">หมายเหตุ
+      <textarea name="note" maxlength="2000" placeholder="เช่น แผนแก้ยอดลูกค้า ก.">{{ batch.note or "" }}</textarea>
+    </label>
+    <label class="field">แทนที่ด้วยไฟล์ .xlsx
+      <input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+    </label>
+    <p class="hint">เว้นช่องไฟล์ไว้ถ้าจะแก้แค่ชื่อหรือหมายเหตุ ถ้านำไฟล์ใหม่เข้า ระบบอ่านแผนลงรอบเดิม เที่ยวที่ยังไม่มีคนกรอกจะตามไฟล์ใหม่ เที่ยวที่ทำไปแล้วจะไม่ถูกลบ</p>
+    <button class="btn" type="submit">บันทึกการแก้ไข</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>ลบรอบนี้</h2>
+  <p class="hint">ลบไฟล์ แถวที่นำเข้า และเที่ยวทั้งหมด {{ ticket_count }} เที่ยว รวมเที่ยวที่กรอกไปแล้ว จะหายจากแดชบอร์ดและสต็อก</p>
+  <button class="btn danger" type="button" style="margin-top:8px"
+    data-purge="{{ url_for('data_delete', batch_id=batch.id) }}"
+    data-id="{{ batch.id }}"
+    data-name="{{ batch.original_name }}"
+    data-tickets="{{ ticket_count }}"
+    data-back="edit">ลบรอบนี้ทั้งหมด</button>
+</section>
+{% include "_purge_modal.html" %}
+{% endblock %}

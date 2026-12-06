@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>สรุปถังหมุนเวียน</h1>
+  <p>คลิกแท่งหรือชิ้นในกราฟเพื่อเจาะรายการของจุดนั้น กราฟที่เหลือจะกรองตามจุดที่กด คลิกซ้ำที่จุดเดิมเพื่อยกเลิก</p>
+</section>
+{% if digest and digest.total %}
+{% set digest_items = digest["items"][:8] %}
+{% set digest_link = true %}
+{% include "partials/digest.html" %}
+{% endif %}
+{% include "partials/range.html" %}
+{% set form_action = url_for('dashboard') %}
+{% include "partials/filters.html" %}
+<section class="panel story dash-now">
+  <div class="dash-facts">
+    <div class="dash-where">
+      <span>กำลังดู</span>
+      <nav class="crumbs" aria-label="ตำแหน่งที่เปิดอยู่">
+        {% for crumb in crumbs %}<a href="{{ crumb.href }}">{{ crumb.label }}</a>{% if not loop.last %}<i aria-hidden="true">/</i>{% endif %}{% endfor %}
+      </nav>
+    </div>
+    <div>
+      <span>ส่ง</span>
+      <b>{{ analytics.kpis.sent|qty }}</b>
+    </div>
+    <div{% if analytics.kpis.waiting %} class="hot"{% endif %}>
+      <span>รอกรอก</span>
+      <b>{{ analytics.kpis.waiting|qty }}</b>
+    </div>
+    <div>
+      <span>อยู่ที่ลูกค้า</span>
+      <b>{{ analytics.kpis.still_out|qty }}</b>
+    </div>
+    <div>
+      <span>รับคืน</span>
+      <b>{{ analytics.kpis.returned|qty }}</b>
+    </div>
+    <a href="{{ url_for('insights', range=filters.range, date_from=filters.date_from.isoformat() if filters.date_from else '', date_to=filters.date_to.isoformat() if filters.date_to else '') }}">
+      <span>จุดผิดปกติ</span>
+      <b>{{ issues|length }}</b>
+    </a>
+  </div>
+  <p>{{ narrative }}</p>
+  {% if compare %}<p class="story-compare">ช่วงก่อน {{ earlier.date_from|day }} – {{ earlier.date_to|day }} ส่ง {{ compare.prev }} ถัง · {{ compare.change }}</p>{% endif %}
+</section>
+<section class="panel">
+  <div class="panel-head yard-top">
+    <div>
+      <h2>{% if filters.bp %}กองถังของแต่ละเที่ยว{% else %}กองถังของแต่ละบริษัท{% endif %}</h2>
+      <p class="hint" style="margin:2px 0 0">คลิกที่กองถังหรือชื่อด้านล่างเพื่อดูรายละเอียด · ดับเบิลคลิกเพื่อเจาะข้อมูล · ลากเพื่อหมุนและซูม</p>
+    </div>
+    <div class="yard-toolbar">
+      <div class="yard-seg" role="group" aria-label="เรียงกองถังตามสถานะ">
+        <button type="button" class="on" data-yard-mode="all">ทั้งหมด</button>
+        <button type="button" data-yard-mode="waiting">รอกรอก</button>
+        <button type="button" data-yard-mode="still_out">อยู่ที่ลูกค้า</button>
+        <button type="button" data-yard-mode="returned">รับคืนแล้ว</button>
+      </div>
+      <div class="yard-cam" role="group" aria-label="ควบคุมมุมมองสามมิติ">
+        <button type="button" id="yard-tour" class="on" title="เล่นทัวร์หมุนดูทีละกองอัตโนมัติ">เล่นทัวร์</button>
+        <button type="button" id="yard-explode" title="แยกชั้นถังตามสถานะ">แยกชั้น</button>
+        <button type="button" id="yard-reset" title="รีเซ็ตมุมกล้อง">มุมเดิม</button>
+      </div>
+      <details class="info-tip">
+        <summary aria-label="อธิบายภาพกองถังสามมิติ">i</summary>
+        <p>{% if filters.bp %}แต่ละกองคือหนึ่งเที่ยวของลูกค้ารายนี้{% else %}แต่ละกองคือหนึ่งบริษัท เรียงตามโหมดที่เลือก{% endif %} สีเขียวคือรับคืนเข้าคลัง สีกรมท่าคือยืนยันแล้วยังอยู่ที่ลูกค้า สีฟ้าคือรอกรอกยอดคืน มีป้ายเตือนสีส้มบนกองที่มีถังค้างหรือรอกรอก คลิกที่กองเพื่อเปิดการ์ดสรุปและปุ่มลัดไปยังการ์ดถังหรือเที่ยวงาน</p>
+      </details>
+    </div>
+  </div>
+  {% if chart.bars %}
+  <div class="yard" id="yard">
+    <canvas id="yard-canvas" aria-hidden="true"></canvas>
+    <div class="yard-labels" id="yard-labels"></div>
+    <p class="yard-fallback" hidden>เบราว์เซอร์นี้แสดงภาพสามมิติไม่ได้ ใช้กราฟด้านล่างแทน</p>
+    <div class="yard-tip" id="yard-tip" hidden></div>
+    <aside class="yard-hud" id="yard-hud" aria-live="polite" hidden></aside>
+    <ul class="yard-key" id="yard-key">
+      <li data-key="returned" role="button" tabindex="0" title="คลิกเพื่อเน้นเฉพาะถังที่รับคืนแล้ว"><i style="background:#1d6b45"></i>รับคืน <b data-yard="returned"></b></li>
+      <li data-key="still_out" role="button" tabindex="0" title="คลิกเพื่อเน้นเฉพาะถังที่อยู่ที่ลูกค้า"><i style="background:#1f4f86"></i>อยู่ที่ลูกค้า <b data-yard="still_out"></b></li>
+      <li data-key="waiting" role="button" tabindex="0" title="คลิกเพื่อเน้นเฉพาะถังที่รอกรอก"><i style="background:#3f7eb8"></i>รอกรอก <b data-yard="waiting"></b></li>
+    </ul>
+    <ul class="yard-data" id="yard-data"></ul>
+  </div>
+  <div class="yard-roster" id="yard-roster">
+    <div class="yard-roster-bar" id="yard-roster-bar">
+      <input type="search" id="yard-find" placeholder="ค้นหาในรายการ" autocomplete="off" aria-label="ค้นหาในรายการกองถัง">
+      <p id="yard-roster-meta"></p>
+    </div>
+    <div class="yard-names" id="yard-names"></div>
+  </div>
+  {% else %}
+  <p>ไม่มีข้อมูล</p>
+  {% endif %}
+</section>
+<section class="grid-2">
+  <article class="panel">
+    <div class="panel-head">
+      <h2>ส่งและรับคืนรายวัน</h2>
+      <details class="info-tip">
+        <summary aria-label="อธิบายกราฟส่งและรับคืนรายวัน">i</summary>
+        <p>แต่ละคู่แท่งคือเที่ยวที่วันถึงลูกค้าตรงวันนั้น แท่งน้ำเงินคือจำนวนถังที่ส่ง แท่งเขียวคือถังเปล่าที่รับคืน กดที่คอลัมน์ของวันนั้นเพื่อเจาะเฉพาะวัน</p>
+      </details>
+    </div>
+    {% if chart.trend %}<div class="chart-box"><canvas id="chart-trend"></canvas></div>{% else %}<p>ไม่มีข้อมูล</p>{% endif %}
+  </article>
+  <article class="panel">
+    <div class="panel-head">
+      <h2>ถังที่ส่งไปอยู่ที่ไหน</h2>
+      <details class="info-tip">
+        <summary aria-label="อธิบายกราฟถังที่ส่งไปอยู่ที่ไหน">i</summary>
+        <p>แบ่งถังที่ส่งทั้งหมดเป็นสี่ส่วน รวมกันเท่ากับตัวเลขกลางวง กดชิ้นสีหรือชื่อในคำอธิบายเพื่อเจาะเฉพาะสถานะนั้น</p>
+      </details>
+    </div>
+    {% set loc = chart.location %}
+    {% if loc and (loc.still_out or loc.waiting or loc.returned or loc.full_reject) %}
+    <div class="chart-box"><canvas id="chart-location"></canvas></div>
+    {% else %}<p>ไม่มีข้อมูล</p>{% endif %}
+  </article>
+</section>
+<section class="grid-2">
+  <article class="panel">
+    <div class="panel-head">
+      <h2>{% if filters.bp %}เที่ยวของลูกค้ารายนี้{% else %}ลูกค้าที่ถังยังไม่กลับ{% endif %}</h2>
+      <details class="info-tip">
+        <summary aria-label="อธิบายกราฟรายลูกค้า">i</summary>
+        <p>{% if filters.bp %}แต่ละแท่งคือหนึ่งเที่ยว กดแท่งเพื่อเปิดตั๋วนั้น{% else %}เรียงจากถังที่ยังไม่กลับมากที่สุด กดส่วนสีของแท่งเพื่อเจาะลูกค้านั้นพร้อมสถานะที่กด เช่น อยู่ที่ลูกค้าหรือรอกรอก{% endif %}</p>
+      </details>
+    </div>
+    {% if chart.bars %}<div class="chart-box tall"><canvas id="chart-bars"></canvas></div>{% else %}<p>ไม่มีลูกค้า</p>{% endif %}
+  </article>
+  <article class="panel">
+    <div class="panel-head">
+      <h2>จังหวัดที่ถังยังไม่กลับ</h2>
+      <details class="info-tip">
+        <summary aria-label="อธิบายกราฟรายจังหวัด">i</summary>
+        <p>กดส่วนสีของแท่งเพื่อเจาะจังหวัดนั้นพร้อมสถานะที่กด กราฟอื่นจะเหลือเฉพาะจุดนั้น</p>
+      </details>
+    </div>
+    {% if chart.provinces %}<div class="chart-box tall"><canvas id="chart-provinces"></canvas></div>{% else %}<p>ไม่มีจังหวัด</p>{% endif %}
+  </article>
+</section>
+<section class="grid-2">
+  <article class="panel">
+    <div class="panel-head">
+      <h2>เที่ยวค้างแต่ละขั้น</h2>
+      <details class="info-tip">
+        <summary aria-label="อธิบายกราฟเที่ยวค้างแต่ละขั้น">i</summary>
+        <p>นับเที่ยวที่ยังอยู่ขั้นนั้นในตอนนี้ ไม่ได้นับเที่ยวที่เคยผ่านขั้นนั้นไปแล้ว ขั้นที่แท่งยาวคืองานกองอยู่ กดแถบเพื่อเปิดรายการตั๋วของขั้นนั้น</p>
+      </details>
+    </div>
+    {% set peak = analytics.funnel|map(attribute='count')|max %}
+    <div class="funnel">
+      {% for step in analytics.funnel %}
+        <a href="{{ url_for('tickets', step=step.step, range=filters.range, date_from=filters.date_from.isoformat() if filters.date_from else '', date_to=filters.date_to.isoformat() if filters.date_to else '') }}">
+          <i style="width: {{ (step.count / peak * 100) if peak else 0 }}%"></i>
+          <span>{{ step.step }}. {{ step.label }}</span><b>{{ step.count }}</b>
+        </a>
+      {% endfor %}
+    </div>
+    <div class="day-queue">
+      <h3>งานวันนี้</h3>
+      {% for row in queue %}
+      <a{% if row.count == 0 %} class="quiet"{% endif %} href="{{ row.href }}">
+        <span>{{ row.label }}</span>
+        <b>{{ row.count }}</b>
+      </a>
+      {% endfor %}
+    </div>
+  </article>
+  <article class="panel">
+    <div class="panel-head">
+      <h2>กลุ่มสินค้าที่ถังยังไม่กลับ</h2>
+      <details class="info-tip">
+        <summary aria-label="อธิบายกราฟกลุ่มสินค้า">i</summary>
+        <p>กดส่วนสีของแท่งเพื่อเจาะกลุ่มสินค้านั้นพร้อมสถานะที่กด</p>
+      </details>
+    </div>
+    {% if chart.families %}<div class="chart-box tall"><canvas id="chart-families"></canvas></div>{% else %}<p>ไม่มีกลุ่มสินค้า</p>{% endif %}
+  </article>
+</section>
+{% if drill %}
+<section class="panel drill-sheet" id="drill">
+  <div class="panel-head">
+    <div>
+      <h2>เจาะลงไป · {{ drill.title }}</h2>
+      <p class="hint" style="margin:2px 0 0">{{ drill.total }} เที่ยวที่อยู่ในจุดนี้ คลิกแถวเพื่อเปิดตั๋ว</p>
+    </div>
+    <a class="btn slim" href="{{ drill.more }}">เปิดรายการเที่ยว</a>
+  </div>
+  {% if drill.rows %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr><th>ลูกค้า</th><th>วันที่</th><th>จังหวัด</th><th>ส่ง</th><th>รับคืน</th><th>คงค้าง</th><th>ขั้น</th></tr>
+      </thead>
+      <tbody>
+        {% for row in drill.rows %}
+        <tr>
+          <td><a href="{{ row.href }}">{{ row.customer }}</a><small>{{ row.no }}</small></td>
+          <td>{{ row.date|day }}</td>
+          <td>{{ row.province or "—" }}</td>
+          <td>{{ row.sent|qty }}</td>
+          <td>{% if row.returned is none %}—{% else %}{{ row.returned|qty }}{% endif %}</td>
+          <td>{% if row.left is none %}—{% else %}{{ row.left|qty }}{% endif %}</td>
+          <td>{{ row.step }} {{ step_label.get(row.step) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if drill.total > drill.rows|length %}<p class="hint">แสดง {{ drill.rows|length }} จาก {{ drill.total }} เที่ยว</p>{% endif %}
+  {% else %}
+  <p>ไม่มีเที่ยวในจุดนี้</p>
+  {% endif %}
+</section>
+{% endif %}
+<script id="chart-data" type="application/json">{{ chart|tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}?v=13"></script>
+{% if chart.bars %}<script type="module" src="{{ url_for('static', filename='js/yard.js') }}?v=7"></script>{% endif %}
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide{% endblock %}
+{% block content %}
+<div class="run-head">
+  <div class="page-head">
+    <h1>ใบวิ่ง {{ day|day }}</h1>
+    <p>{{ total }} เที่ยวที่ส่งต่อคลังแล้ว และยังไม่ปิดงาน</p>
+  </div>
+  <form class="run-date" method="get" action="{{ url_for('field_run') }}">
+    <label for="run-day">วันที่ส่ง</label>
+    <input id="run-day" type="date" name="date" value="{{ day.isoformat() }}">
+    <button class="btn slim" type="submit">ดูวันนี้</button>
+    <button class="btn ghost slim" type="button" onclick="window.print()">พิมพ์</button>
+  </form>
+</div>
+{% if groups %}
+<div class="run-board">
+  {% for group in groups %}
+  <section class="panel run-card">
+    <h2>{{ group.province }} <span>{{ group.trips|length }} เที่ยว</span></h2>
+    {% for row in group.trips %}
+    <a class="run-trip" href="{{ url_for('ticket_detail', ticket_id=row.id) }}">
+      <div>
+        <b>{{ row.sent_qty|qty }}</b>
+        <small>ถัง</small>
+      </div>
+      <div>
+        <strong>{{ row.customer_name or "ไม่ระบุลูกค้า" }}</strong>
+        <p>{{ row.delivery_time or "ไม่ระบุเวลา" }} · {{ row.plate or "ยังไม่ใส่ทะเบียน" }} · {{ row.order_raw or row.ticket_no }}</p>
+        <p>{{ row.item_name }} · {{ step_label.get(row.step, row.step) }}</p>
+        {% if row.admin_note %}<p>{{ row.admin_note }}</p>{% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<section class="panel empty-board">
+  <h2>วันนี้ยังไม่มีเที่ยวบนใบวิ่ง</h2>
+  <p>ใบวิ่งแสดงเฉพาะเที่ยวที่ฝ่ายขายกดส่งต่อคลังแล้ว และยังไม่ปิดงาน</p>
+</section>
+{% endif %}
+<p class="hint"><a href="{{ url_for('field_board') }}">กลับหน้างาน</a></p>
+{% endblock %}

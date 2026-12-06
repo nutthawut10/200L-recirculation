@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% block body_class %}layout-auth{% endblock %}
+{% block header %}{% endblock %}
+{% block dock %}{% endblock %}
+{% block foot %}{% endblock %}
+{% block content %}
+{% set draft = draft if draft is defined else {'display_name': '', 'username': '', 'role': 'customer'} %}
+<div class="gate">
+  <div class="gate-shell">
+    {% include "partials/gate_story.html" %}
+    <section class="gate-card">
+      <button type="button" class="theme-toggle top-theme" aria-pressed="false" aria-label="โหมดมืด"><svg class="ico ico-sun" viewBox="0 0 24 24" aria-hidden="true"><path class="rays" pathLength="1" d="M12 3.5v2M12 18.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3.5 12h2M18.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/><circle pathLength="1" cx="12" cy="12" r="3.2"/></svg><span>โหมดมืด</span></button>
+      <p class="eyebrow">บัญชี</p>
+      <h2>{% if first_admin %}สร้างผู้ดูแลคนแรก{% else %}สมัครใช้{% endif %}</h2>
+      {% if first_admin %}
+      <p class="hint">ยังไม่มีบัญชีในระบบ บัญชีนี้เป็นผู้ดูแล แล้วจึงเปิดบัญชีฝ่ายขาย คลัง ลูกค้า และขนส่ง</p>
+      {% else %}
+      <p class="hint">สมัครเองได้เฉพาะลูกค้าและขนส่ง ผู้ดูแลต้องเปิดใช้งานก่อนเข้าสู่ระบบ</p>
+      {% endif %}
+      <form method="post" action="{{ url_for('register') }}" novalidate>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label class="field">ชื่อที่แสดง
+          <input name="display_name" value="{{ draft.display_name }}" required maxlength="80" autocomplete="name" {% if not draft.display_name %}autofocus{% endif %}>
+        </label>
+        <label class="field">ชื่อผู้ใช้
+          <input name="username" value="{{ draft.username }}" required maxlength="40" autocomplete="username" autocapitalize="none" spellcheck="false" {% if draft.display_name and not draft.username %}autofocus{% endif %}>
+          <span class="field-note name-note">ตัวอักษร ตัวเลข จุด ขีด ยาว 3 ถึง 40 ตัว</span>
+        </label>
+        <label class="field">รหัสผ่าน
+          <span class="secret">
+            <input name="password" type="password" required minlength="8" autocomplete="new-password">
+            <button type="button" class="secret-eye" aria-label="แสดงรหัสผ่าน">แสดง</button>
+          </span>
+          <span class="pw-meter" data-level="0" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="field-note pw-note">อย่างน้อย 8 ตัว</span>
+          <span class="field-note caps-note" hidden>Caps Lock เปิดอยู่</span>
+        </label>
+        <label class="field">รหัสผ่านอีกครั้ง
+          <span class="secret">
+            <input name="again" type="password" required minlength="8" autocomplete="new-password">
+            <button type="button" class="secret-eye" aria-label="แสดงรหัสผ่าน">แสดง</button>
+          </span>
+          <span class="field-note match-note" hidden></span>
+        </label>
+        {% if not first_admin %}
+        <fieldset class="role-pick">
+          <legend>บทบาท</legend>
+          <label>
+            <input type="radio" name="role" value="customer" {% if draft.role != 'ship' %}checked{% endif %}>
+            <b>ลูกค้า</b>
+            <span>เห็นเที่ยวและยอดถังของบริษัทตัวเอง หลังผู้ดูแลผูกบัญชี</span>
+          </label>
+          <label>
+            <input type="radio" name="role" value="ship" {% if draft.role == 'ship' %}checked{% endif %}>
+            <b>ขนส่ง</b>
+            <span>บันทึกเที่ยวที่ถึงคิวคนขับ</span>
+          </label>
+        </fieldset>
+        {% endif %}
+        <button class="btn full" type="submit">{% if first_admin %}สร้างและเข้าสู่ระบบ{% else %}สมัคร{% endif %}</button>
+      </form>
+      <p class="gate-switch">มีบัญชีแล้ว? <a href="{{ url_for('login') }}">เข้าสู่ระบบ</a></p>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var form = document.querySelector(".gate-card form");
+  document.querySelectorAll(".secret").forEach(function (wrap) {
+    var input = wrap.querySelector("input");
+    var button = wrap.querySelector("button");
+    button.addEventListener("click", function () {
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.textContent = show ? "ซ่อน" : "แสดง";
+      button.setAttribute("aria-label", show ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน");
+      input.focus();
+    });
+  });
+  var username = form.querySelector("input[name=username]");
+  var nameNote = form.querySelector(".name-note");
+  function usernameOk(value) {
+    var plain = value.replace(/[._-]/g, "");
+    return value.length >= 3 && value.length <= 40 && plain.length > 0 && /^[a-z0-9._-]+$/.test(value);
+  }
+  function paintName() {
+    var value = username.value.trim().toLowerCase();
+    if (!value) {
+      nameNote.textContent = "ตัวอักษร ตัวเลข จุด ขีด ยาว 3 ถึง 40 ตัว";
+      nameNote.className = "field-note name-note";
+      return;
+    }
+    if (usernameOk(value)) {
+      nameNote.textContent = "ชื่อนี้ใช้รูปแบบได้";
+      nameNote.className = "field-note name-note good";
+    } else {
+      nameNote.textContent = "ใช้ตัวอักษร ตัวเลข จุด ขีด และยาว 3 ถึง 40 ตัว";
+      nameNote.className = "field-note name-note bad";
+    }
+  }
+  username.addEventListener("input", paintName);
+  username.addEventListener("blur", function () {
+    username.value = username.value.trim().toLowerCase();
+    paintName();
+  });
+  var password = form.querySelector("input[name=password]");
+  var again = form.querySelector("input[name=again]");
+  var meter = form.querySelector(".pw-meter");
+  var pwNote = form.querySelector(".pw-note");
+  var matchNote = form.querySelector(".match-note");
+  function paintPassword() {
+    var value = password.value;
+    var level = 0;
+    var text = "อย่างน้อย 8 ตัว";
+    if (value) {
+      var mixed = /[A-Za-z\u0E00-\u0E7F]/.test(value) && /\d/.test(value);
+      if (value.length < 8) {
+        level = 1;
+        text = "ยังสั้นไป ต้องอย่างน้อย 8 ตัว";
+      } else if (mixed) {
+        level = 3;
+        text = "ใช้ได้ และมีทั้งตัวอักษรกับตัวเลข";
+      } else {
+        level = 2;
+        text = "ใช้ได้ ถ้ามีทั้งตัวอักษรและตัวเลขจะแข็งแรงขึ้น";
+      }
+    }
+    meter.dataset.level = String(level);
+    pwNote.textContent = text;
+    pwNote.className = "field-note pw-note" + (level === 1 ? " bad" : level >= 2 ? " good" : "");
+    paintMatch();
+  }
+  function paintMatch() {
+    if (!again.value) {
+      matchNote.hidden = true;
+      return;
+    }
+    var same = again.value === password.value;
+    matchNote.hidden = false;
+    matchNote.textContent = same ? "รหัสผ่านตรงกัน" : "รหัสผ่านยังไม่ตรงกัน";
+    matchNote.className = "field-note match-note " + (same ? "good" : "bad");
+  }
+  password.addEventListener("input", paintPassword);
+  again.addEventListener("input", paintMatch);
+  var caps = form.querySelector(".caps-note");
+  function syncCaps(event) {
+    var on = event.getModifierState && event.getModifierState("CapsLock");
+    caps.hidden = !on;
+  }
+  password.addEventListener("keyup", syncCaps);
+  password.addEventListener("keydown", syncCaps);
+  password.addEventListener("blur", function () { caps.hidden = true; });
+  form.addEventListener("submit", function (event) {
+    username.value = username.value.trim().toLowerCase();
+    paintName();
+    var display = form.querySelector("input[name=display_name]");
+    display.value = display.value.trim();
+    if (!display.value || !usernameOk(username.value) || password.value.length < 8 || password.value !== again.value) {
+      event.preventDefault();
+      paintPassword();
+      if (password.value !== again.value) paintMatch();
+      return;
+    }
+    if (form.dataset.sent) {
+      event.preventDefault();
+      return;
+    }
+    form.dataset.sent = "1";
+    var button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    button.textContent = "กำลังสมัคร";
+  });
+})();
+</script>
+{% endblock %}

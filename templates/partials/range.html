@@ -1,0 +1,27 @@
+<nav class="range-bar" aria-label="ช่วงวันที่">
+  <div class="chips">
+    {% for key, label in [("all", "ทั้งหมด"), ("today", "วันนี้"), ("7d", "7 วัน"), ("30d", "30 วัน"), ("month", "เดือนนี้"), ("plan", "ตามแผน")] %}
+      <a class="range-chip{% if filters.range == key %} on{% endif %}" href="{{ href_with(range=key, date_from='', date_to='') }}">{{ label }}</a>
+    {% endfor %}
+    {% if filters.range == "custom" %}<span class="range-chip on">กำหนดเอง</span>{% endif %}
+  </div>
+  <p class="range-window">
+    {% if filters.date_from or filters.date_to %}
+      {{ filters.date_from|day }} – {{ filters.date_to|day }}
+      {% if filters.date_from and filters.date_to %}· {{ (filters.date_to - filters.date_from).days + 1 }} วัน{% endif %}
+    {% else %}
+      ทุกวันที่ที่มีเที่ยว
+    {% endif %}
+    {% if earlier is defined and earlier %}· เทียบ {{ earlier.date_from|day }} – {{ earlier.date_to|day }}{% endif %}
+  </p>
+</nav>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll(".filter-bar input[type=date]").forEach(function (input) {
+    input.addEventListener("change", function () {
+      var hidden = document.getElementById("range-key");
+      if (hidden) hidden.value = "custom";
+    });
+  });
+});
+</script>

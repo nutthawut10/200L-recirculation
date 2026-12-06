@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <h1>ขั้นตอนของหนึ่งเที่ยว</h1>
+  <p>ลำดับเดียวกับใบงาน Pack Oil ชื่อที่กรอกคือลายเซ็น ขั้น 7 และ 8 บันทึกในระบบก่อน ยังไม่ส่งอีเมล</p>
+</section>
+
+<section class="panel">
+  <h2>หน้างานอยู่ในลูปนี้</h2>
+  <p>ตั๋วงานคือแฟ้มทั้งเที่ยวในสำนักงาน หน้างาน <code>/field</code> คือจอมือถือของคนที่ยืนอยู่ที่คลังหรือที่ลูกค้า กรอกได้เฉพาะขั้นของตัวเอง แล้วเที่ยวเดินต่อไปในตั๋วใบเดิม</p>
+  <ol class="loop">
+    <li class="{% if 'sale' in yard_roles %}mine{% endif %}"><b>ขั้น 1–2 ฝ่ายขาย</b><span>นำเข้าแผน ระบบออกตั๋ว เปิดจากหน้างานได้</span>{% if 'sale' in yard_roles %}<a href="{{ url_for('field_board', role='sale') }}">เปิดคิวขาย</a>{% endif %}</li>
+    <li class="{% if 'out' in yard_roles %}mine{% endif %}"><b>ขั้น 3 หน้างาน · SC จ่าย</b><span>คลังตรวจจำนวน และถ่ายป้ายทะเบียน</span>{% if 'out' in yard_roles %}<a href="{{ url_for('field_board', role='out') }}">เปิดคิวจ่าย</a>{% endif %}</li>
+    <li class="{% if 'driver' in yard_roles %}mine{% endif %}"><b>ขั้น 4 หน้างาน · ขนส่ง</b><span>ถ่ายใบส่งสินค้าให้ระบบเติมค่า แล้วกรอกถังคืน</span>{% if 'driver' in yard_roles %}<a href="{{ url_for('field_board', role='driver') }}">เปิดคิวขนส่ง</a>{% endif %}</li>
+    <li class="{% if 'customer' in yard_roles %}mine{% endif %}"><b>ขั้น 5 หน้างาน · ลูกค้า</b><span>ตรวจรับตามหมายเหตุของพขร.</span>{% if 'customer' in yard_roles %}<a href="{{ url_for('field_board', role='customer') }}">เปิดคิวลูกค้า</a>{% endif %}</li>
+    <li class="{% if 'in' in yard_roles %}mine{% endif %}"><b>ขั้น 6 หน้างาน · SC รับคืน</b><span>คลังรับยอดแล้วปิดงาน</span>{% if 'in' in yard_roles %}<a href="{{ url_for('field_board', role='in') }}">เปิดคิวรับคืน</a>{% endif %}</li>
+    <li class="{% if 'done' in yard_roles %}mine{% endif %}"><b>ขั้น 7–8 ปิดงาน</b><span>บันทึกแจ้งฝ่ายขายและลูกค้า ยังไม่ส่งอีเมล</span>{% if 'done' in yard_roles %}<a href="{{ url_for('field_board', role='done') }}">เปิดคิวที่ปิดแล้ว</a>{% endif %}</li>
+  </ol>
+  <a class="btn ghost" href="{{ url_for('guide') }}">ดูแบบฟอร์มกระดาษ</a>
+</section>
+
+{% set blurbs = {
+  1: "ฝ่ายขายดึงแผนส่ง Pack Oil รายวันจาก ERP แล้วอัปโหลดไฟล์ที่หน้านำเข้า",
+  2: "ระบบออกตั๋วให้อัตโนมัติเฉพาะลูกค้าที่ซื้อถังหมุนเวียน ตั๋วมีข้อ 2.1 ถึง 2.12",
+  3: "หน้างานของ SC จ่าย คลังตรวจจำนวนที่จ่าย ถ่ายป้ายทะเบียนให้ระบบอ่าน แล้วลงชื่อ",
+  4: "หน้างานของพขร. ถ่ายใบส่งสินค้าให้ระบบเติม DO จำนวนและทะเบียน แล้วกรอกถังที่คืน",
+  5: "หน้างานของลูกค้า เห็นสินค้าและหมายเหตุของพขร. กดยืนยัน หรือส่งกลับพร้อมจำนวนที่แก้",
+  6: "หน้างานของ SC รับคืน ตรวจจำนวน กดยืนยัน หรือส่งกลับให้พขร.แก้",
+  7: "แจ้งฝ่ายขายว่าตั๋วจบ ช่วงนี้บันทึกในประวัติอย่างเดียว ยังไม่ส่งอีเมล",
+  8: "แจ้งลูกค้าว่าตั๋วจบ ช่วงนี้บันทึกในประวัติอย่างเดียว ยังไม่ส่งอีเมล"
+} %}
+
+{% for number, label, role in steps %}
+  <section class="panel">
+    <div class="split">
+      <div>
+        <h2>{{ number }}. {{ label }}</h2>
+        <p class="hint" style="margin:0">ผู้ลงนาม {{ role }} · {{ counts.get(number, 0) }} เที่ยวสะสม</p>
+      </div>
+    </div>
+    <p>{{ blurbs[number] }}</p>
+    {% for ticket in grouped.get(number, [])[:6] %}
+      <a class="trip" href="{{ url_for('ticket_detail', ticket_id=ticket.id) }}">
+        <div class="trip-top">
+          <b>{{ ticket.customer_name }}</b>
+          <span class="pill info">{{ ticket.ticket_no }}</span>
+        </div>
+        <p>{{ ticket.delivery_date|day }} · ส่ง {{ ticket.sent_qty|qty }} · รับคืน {{ ticket.returned_qty|qty }}</p>
+      </a>
+    {% endfor %}
+    {% if counts.get(number, 0) > 6 %}
+      <a href="{{ url_for('tickets', step=number) }}">ดูทั้ง {{ counts.get(number, 0) }} เที่ยวในขั้นนี้</a>
+    {% endif %}
+  </section>
+{% endfor %}
+
+<section class="panel">
+  <h2>อยู่นอกช่วงนี้</h2>
+  <p>การซื้อถังทดแทนรหัส 520069 โรงบรรจุ งานคุณภาพ บัญชี และการย้ายคลังจาก PMDDRUM ไป FILLIN ยังใช้กระบวนการเดิม ระบบนี้ยังไม่โพสต์เข้า ERP หรือ TMS</p>
+</section>
+{% endblock %}

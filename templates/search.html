@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block body_class %}insight-page today-page search-page{% endblock %}
+{% block content %}
+<section class="today-hero">
+  <div class="today-title">
+    <h1>ค้นหา</h1>
+    <p>ลูกค้า สาขา รหัส BP เลขตั๋ว เลขที่สั่ง ทะเบียน เลข DO หรือสินค้า</p>
+  </div>
+  <form class="today-find" id="search-form" method="get" action="{{ url_for('search') }}" role="search">
+    <label>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+      <input type="search" name="q" value="{{ q }}" placeholder="พิมพ์อย่างน้อย 2 ตัวอักษร เช่น นูทริ สาขา 2 หรือ DR-261003" aria-label="ค้นหาทั้งระบบ" autocomplete="off" autofocus>
+    </label>
+    {% if q %}<a href="{{ url_for('search') }}">ล้าง</a>{% endif %}
+    <button class="btn" type="submit">ค้นหา</button>
+  </form>
+</section>
+
+{% if q and q|length >= 2 %}
+<nav class="today-picks" aria-label="สรุปผลค้นหา">
+  <span class="today-stat"><b>{{ customers|length }}</b> การ์ดถัง</span>
+  <span class="today-stat"><b>{{ trips|length }}</b> เที่ยว</span>
+  {% if customers and trips %}
+  <a href="#search-customers">การ์ดถัง</a>
+  <a href="#search-trips">เที่ยว</a>
+  {% endif %}
+</nav>
+{% endif %}
+
+{% if not q %}
+<section class="today-board">
+  <p class="today-empty">พิมพ์ชื่อลูกค้า สาขา รหัส BP เลขตั๋ว ทะเบียนรถ หรือเลขที่สั่ง เพื่อเปิดการ์ดถังหรือเที่ยวงาน</p>
+</section>
+{% elif q|length < 2 %}
+<section class="today-board">
+  <p class="today-empty">พิมพ์อย่างน้อย 2 ตัวอักษร</p>
+</section>
+{% elif not trips and not customers %}
+<section class="today-board">
+  <p class="today-empty">ไม่พบ «{{ q }}» ในการ์ดถังหรือเที่ยวงาน</p>
+</section>
+{% endif %}
+
+{% if customers %}
+<section class="today-board" id="search-customers">
+  <header>
+    <h2>การ์ดถัง</h2>
+    <span>{{ customers|length }} รายการ</span>
+  </header>
+  {% for row in customers %}
+  <a class="today-card" href="{{ url_for('stock_detail', bp_code=row.bp, branch=row.branch_id) if row.branch_id else url_for('stock_detail', bp_code=row.bp) }}">
+    <span class="today-copy">
+      <strong>{{ row.name }}{% if row.branch_name %} · {{ row.branch_name }}{% endif %}</strong>
+      <span>{{ row.bp }}{% if row.province %} · {{ row.province }}{% endif %} · {{ row.trips }} เที่ยว</span>
+    </span>
+    <span class="today-meta">
+      {% if row.balance is not none %}
+        <b>{{ row.balance|qty }}<small>คงค้าง</small></b>
+      {% elif row.blocked %}
+        <i>รอกรอกคืน</i>
+      {% else %}
+        <i class="due">ยังไม่นับยกมา</i>
+      {% endif %}
+      <em>เปิดการ์ดถัง</em>
+    </span>
+  </a>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if trips %}
+<section class="today-board" id="search-trips">
+  <header>
+    <h2>เที่ยวงาน</h2>
+    <span>{{ trips|length }} เที่ยว</span>
+  </header>
+  {% for row in trips %}
+  {% set left = drums_left(row) %}
+  <a class="today-card" href="{{ url_for('ticket_detail', ticket_id=row.id) }}">
+    <span class="today-copy">
+      <strong>{{ row.customer_name or "ไม่ระบุลูกค้า" }}{% if row.admin_note %} · {{ row.admin_note }}{% endif %}</strong>
+      <span>{{ row.ticket_no }} · {{ row.delivery_date|day }} · {{ row.province or "ไม่ระบุจังหวัด" }}{% if row.order_raw %} · {{ row.order_raw }}{% endif %}{% if row.plate %} · {{ row.plate }}{% endif %}{% if row.item_name %} · {{ row.item_name }}{% endif %}</span>
+    </span>
+    <span class="today-meta">
+      <b>{{ row.sent_qty|qty }}<small>ส่ง</small></b>
+      {% if row.returned_qty is none %}
+        <i>รอกรอกคืน</i>
+      {% else %}
+        <i class="due">คืน {{ row.returned_qty|qty }}{% if left is not none %} · คง {{ left|qty }}{% endif %}</i>
+      {% endif %}
+      <em>{{ step_label.get(row.step, row.step) }}</em>
+    </span>
+  </a>
+  {% endfor %}
+</section>
+{% endif %}
+<script>
+(function () {
+  var form = document.getElementById("search-form");
+  if (!form) return;
+  var input = form.querySelector("input[name=q]");
+  var timer;
+  if (input && input.value) {
+    var end = input.value.length;
+    input.focus();
+    if (input.setSelectionRange) input.setSelectionRange(end, end);
+  }
+  if (input) {
+    input.addEventListener("input", function () {
+      window.clearTimeout(timer);
+      var value = (input.value || "").trim();
+      if (value.length === 1) return;
+      timer = window.setTimeout(function () {
+        if (form.requestSubmit) form.requestSubmit();
+        else form.submit();
+      }, 380);
+    });
+  }
+})();
+</script>
+{% endblock %}

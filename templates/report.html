@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide{% endblock %}
+{% block content %}
+{% from "partials/pager.html" import pager with context %}
+<section class="page-head report-head">
+  <div>
+    <h1>รายงานถังหมุนเวียน</h1>
+    <p>เทียบหลายบริษัทแล้วส่งออกได้ เปิดชื่อบริษัทเพื่อไปที่การ์ดถัง · {{ subtitle }}</p>
+  </div>
+  <a class="btn" href="{{ export_href }}">ส่งออก Excel</a>
+</section>
+{% include "partials/range.html" %}
+{% set form_action = url_for('report') %}
+{% set show_step = true %}
+{% include "partials/filters.html" %}
+
+<section class="report-stats" aria-label="ยอดรวม">
+  <span>เที่ยว <b>{{ totals.count }}</b></span>
+  <span>ส่ง <b>{{ totals.sent|qty }}</b></span>
+  <span>รับคืน <b>{{ totals.returned|qty }}</b></span>
+  <span>รอกรอกคืน <b>{{ totals.waiting|qty }}</b></span>
+  <span>คงค้าง <b>{{ totals.still|qty }}</b></span>
+  <span>ตีคืน <b>{{ totals.reject|qty }}</b></span>
+  <span>ถังเสีย <b>{{ totals.damaged|qty }}</b></span>
+</section>
+
+<section class="panel report-company">
+  <h2>สถานะถังรายบริษัท</h2>
+  <p class="hint">เรียงจากถังที่ยังไม่กลับมากที่สุด ยอดส่งและรับคืนเป็นของช่วงวันที่ที่เลือก ส่วนคงที่ลูกค้าคิดจากประวัติสะสมทั้งบริษัท</p>
+  {% if not companies %}
+    <p>ไม่มีบริษัทตามตัวกรองนี้</p>
+  {% else %}
+  <div class="report-scroll">
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>บริษัท</th>
+          <th class="num">เที่ยว</th>
+          <th class="num">ส่ง</th>
+          <th class="num">รับคืน</th>
+          <th class="num">รอกรอก</th>
+          <th class="num">ยกมา</th>
+          <th class="num">คงที่ลูกค้า</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in companies %}
+        <tr>
+          <td class="who">{% if row.bp and row.bp != 'unknown' %}<a href="{{ url_for('stock_detail', bp_code=row.bp) }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}<small>{{ row.bp }}{% if row.province %} · {{ row.province }}{% endif %}</small></td>
+          <td class="num">{{ row.trips }}</td>
+          <td class="num">{{ row.sent|qty }}</td>
+          <td class="num">{{ row.returned|qty }}</td>
+          <td class="num">{{ row.waiting|qty }}</td>
+          <td class="num">{% if row.opening is none %}—{% else %}{{ row.opening|qty }}{% endif %}</td>
+          <td class="num {% if row.balance is not none and row.balance < 0 %}bad{% endif %}">{% if row.balance is none %}<span class="wait">{% if row.blocked %}รอกรอก{% else %}ยังไม่นับ{% endif %}</span>{% else %}{{ row.balance|qty }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ pager(cpage, cpages, ctotal, cstart, cend, 'cpage') }}
+  {% endif %}
+</section>
+
+{% if not rows %}
+  <section class="panel"><p>ไม่มีเที่ยวตามตัวกรองนี้</p></section>
+{% else %}
+<div class="report-scroll">
+  <table class="report-table">
+    <thead>
+      <tr>
+        <th>วันที่</th>
+        <th>ตั๋ว</th>
+        <th>ลูกค้า</th>
+        <th class="num">ส่ง</th>
+        <th class="num">คืน</th>
+        <th class="num">ตีคืน</th>
+        <th class="num">คงค้าง</th>
+        <th>ขั้น</th>
+        <th>การส่ง</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.date|day }}<small>{{ row.time }}</small></td>
+        <td><a href="{{ url_for('ticket_detail', ticket_id=row.id) }}">{{ row.ticket_no }}</a></td>
+        <td class="who">{% if row.bp and row.bp != 'unknown' %}<a href="{{ url_for('stock_detail', bp_code=row.bp) }}">{{ row.customer }}</a>{% else %}{{ row.customer }}{% endif %}<small>{{ row.province or "ไม่ระบุจังหวัด" }}{% if row.order %} · {{ row.order }}{% endif %}</small></td>
+        <td class="num">{{ row.sent|qty }}</td>
+        <td class="num">{% if row.returned is none %}<span class="wait">—</span>{% else %}{{ row.returned|qty }}{% endif %}</td>
+        <td class="num">{{ row.reject|qty }}</td>
+        <td class="num {% if row.left is not none and row.left < 0 %}bad{% endif %}">{% if row.left is none %}<span class="wait">รอกรอก</span>{% else %}{{ row.left|qty }}{% endif %}</td>
+        <td>{{ row.step }} {{ row.step_label }}<small>{{ row.step_role }} · {{ row.status }}</small></td>
+        <td>{{ row.dispatch }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td colspan="3">รวมทุกหน้า {{ totals.count }} เที่ยว</td>
+        <td class="num">{{ totals.sent|qty }}</td>
+        <td class="num">{{ totals.returned|qty }}</td>
+        <td class="num">{{ totals.reject|qty }}</td>
+        <td class="num">{{ totals.still|qty }}</td>
+        <td colspan="2"></td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+{% endif %}
+{{ pager(page, pages, total, start, end) }}
+{% endblock %}

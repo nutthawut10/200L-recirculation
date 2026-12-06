@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide data-page{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>ไฟล์แผน</h1>
+  <p>แถวเหล่านี้ไม่เข้าการ์ดถัง ถ้าเป็นถัง 200 ลิตรที่ถูกตัดออก ให้กดให้นับถัง ระบบจะออกตั๋วให้เที่ยวนั้น</p>
+</section>
+{% include "partials/file_tabs.html" %}
+<form class="panel filter-bar" method="get" action="{{ url_for('outside') }}">
+  <div class="ff-row">
+    <label class="ff file{% if batch_id %} on{% endif %}">
+      <span>รอบ</span>
+      <select name="batch" aria-label="รอบไฟล์">
+        <option value="">ทุกรอบ</option>
+        {% for item in rounds %}
+          <option value="{{ item.id }}" {% if batch_id == item.id|string %}selected{% endif %}>#{{ item.id }} {{ item.original_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="ff{% if why %} on{% endif %}">
+      <span>เหตุผล</span>
+      <select name="why" aria-label="เหตุผลที่ไม่นับถัง">
+        <option value="">ทั้งหมด</option>
+        {% for key, label in reasons.items() %}
+          <option value="{{ key }}" {% if why == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="ff-actions">
+      <button class="btn slim" type="submit">กรอง</button>
+      <a class="btn ghost slim" href="{{ url_for('outside') }}">ล้าง</a>
+    </div>
+  </div>
+</form>
+{% if not rows %}
+  <section class="panel"><p>ไม่พบรายการไม่นับถังตามตัวกรอง</p></section>
+{% else %}
+<div class="table-wrap">
+  <table class="data lines">
+    <thead>
+      <tr>
+        <th>วันที่</th>
+        <th>ลูกค้า</th>
+        <th>สินค้า</th>
+        <th>จำนวน</th>
+        <th>เหตุผล</th>
+        <th>รอบ</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {% set href = url_for('excel_sheet', batch=row.batch_id, sheet=row.sheet_name) %}
+      {% if row.excel_row %}{% set href = href ~ '#r' ~ row.excel_row %}{% endif %}
+      <tr>
+        <td>{{ row.delivery_date|day }}</td>
+        <td class="who">{{ row.bp_code or "" }} {{ row.customer_name or row.customer_raw or "—" }}</td>
+        <td class="item">{{ row.item_name or "—" }}</td>
+        <td class="num">{{ row.qty|qty }}</td>
+        <td>{{ reasons.get(reason_of(row), "ไม่นับถัง") }}</td>
+        <td>{% if row.batch %}<a href="{{ href }}">#{{ row.batch.id }} {{ row.batch.original_name }}</a>{% else %}—{% endif %}</td>
+        <td class="actions">
+          <form method="post" action="{{ url_for('outside_promote', line_id=row.id) }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="batch" value="{{ batch_id }}">
+            <input type="hidden" name="why" value="{{ why }}">
+            <input type="hidden" name="page" value="{{ page }}">
+            <button class="btn slim" type="submit">ให้นับถัง</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% from "partials/pager.html" import pager with context %}
+{% set start, end = page_bounds(page, total) %}
+{{ pager(page, pages, total, start, end) }}
+{% endif %}
+<p class="app-foot">การให้นับถังออกตั๋วใหม่ที่ขั้นฝ่ายขาย จำนวนใช้ตามแถวในไฟล์</p>
+{% endblock %}

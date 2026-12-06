@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide insight-page{% endblock %}
+{% block content %}
+<section class="ig-hero">
+  <div>
+    <p class="ig-kicker">จุดผิดปกติ</p>
+    <h1>วงคืนถังที่ยังไม่ปิด</h1>
+    <p>ดูว่าเที่ยวไหนติดที่ขั้นไหน คนไหน หรือลูกค้าไหน และมีขั้นไหนที่ใช้เวลานานหรือลืมกดยืนยัน</p>
+  </div>
+  <div class="ig-kpis">
+    <article>
+      <span>เที่ยวเลยวันส่ง</span>
+      <b>{{ board.trips or 0 }}</b>
+    </article>
+    <article>
+      <span>ถังที่ยังไม่ปิดวง</span>
+      <b>{{ board.drums or 0 }}</b>
+    </article>
+    <article>
+      <span>ค้างนานสุด</span>
+      <b>{{ board.days_text or "—" }}</b>
+    </article>
+  </div>
+</section>
+
+{% include "partials/range.html" %}
+{% set form_action = url_for('insights') %}
+{% include "partials/filters.html" %}
+
+{% if digest and digest.total %}
+{% set digest_items = digest["items"] %}
+{% set digest_link = false %}
+{% include "partials/digest.html" %}
+{% endif %}
+
+{% if mismatches %}
+<section class="ig-card">
+  <header class="ig-card-head">
+    <div>
+      <h2>ค่าที่อ่านได้ไม่ตรงตั๋ว</h2>
+      <p>ทะเบียน จำนวน หรือเลข DO จากรูปไม่ตรงกับที่บันทึกไว้ เปิดตั๋วแล้วตรวจก่อนยืนยัน หรือกดตรวจแล้วเพื่อรับทราบ</p>
+    </div>
+  </header>
+  {% for row in mismatches %}
+  <div class="ig-item" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+    <a href="{{ url_for('ticket_detail', ticket_id=row.ticket_id) }}" style="flex:1;min-width:0;text-decoration:none;color:inherit">
+      <span style="display:block;font-weight:700">{{ row.ticket.ticket_no if row.ticket else row.ticket_id }} · {{ {'plate': 'ทะเบียน', 'quantity': 'จำนวน', 'do_number': 'เลข DO'}.get(row.field_name, row.field_name) }}</span>
+      <small style="color:var(--muted)">อ่านได้ {{ row.read_value or '—' }} · ในตั๋ว {{ row.ticket_value or '—' }}</small>
+    </a>
+    <form method="post" action="{{ url_for('mismatch_clear', mismatch_id=row.id) }}" style="margin:0;flex-shrink:0">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <button class="btn slim ghost" type="submit">ตรวจแล้ว</button>
+    </form>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="ig-card" id="return-loop">
+  <header class="ig-card-head">
+    <div>
+      <h2>วงคืนถัง 200 ลิตรที่ยังไม่ครบ</h2>
+      {% if board.trips %}
+      <p>เลยวันส่งแล้ว {{ board.trips }} เที่ยว · {{ board.drums }} ถัง{% if board.peak %} · {{ board.peak }}{% endif %}</p>
+      {% else %}
+      <p>ไม่มีถังน้ำมัน 200 ลิตรที่เลยวันส่งแล้วยังไม่ปิดวง</p>
+      {% endif %}
+    </div>
+    <nav class="ig-seg" aria-label="มุมมองวงคืน">
+      <a class="{% if board.view == 'step' %}on{% endif %}" href="{{ href_with(loop='step', focus=None) }}">ติดที่ขั้น</a>
+      <a class="{% if board.view == 'person' %}on{% endif %}" href="{{ href_with(loop='person', focus=None) }}">รายคน</a>
+      <a class="{% if board.view == 'customer' %}on{% endif %}" href="{{ href_with(loop='customer', focus=None) }}">รายลูกค้า</a>
+    </nav>
+  </header>
+  {% if board.rows %}
+  <div class="ig-loop">
+    {% for row in board.rows %}
+    <a class="ig-loop-row{% if row.on %} on{% endif %}" href="{{ href_with(loop=board.view, focus=None if row.on else row.key) }}">
+      <span class="ig-loop-copy">
+        <b>{{ row.title }}</b>
+        <small>{{ row.subtitle }}</small>
+        <span class="ig-meter" aria-hidden="true"><i style="width: {{ row.share }}%"></i></span>
+      </span>
+      <span class="ig-metric"><b>{{ row.drums_text }}</b><small>ถัง</small></span>
+      <span class="ig-metric"><b>{{ row.trips }}</b><small>เที่ยว</small></span>
+      <span class="ig-metric"><b>{{ row.days_text }}</b><small>นานสุด</small></span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if board.focus %}
+  <div class="ig-focus">
+    <header>
+      <div>
+        <h3>{{ board.focus.title }}</h3>
+        <p>{{ board.focus.subtitle }} · อยู่ขั้นนี้นานสุด {{ board.focus.dwell_text }}</p>
+      </div>
+      {% if board.focus.stock %}<a class="btn ghost slim" href="{{ board.focus.stock }}">เปิดการ์ดถัง</a>{% endif %}
+    </header>
+    {% for trip in board.focus.trips %}
+    <a class="ig-item" href="{{ trip.href }}">
+      <span>{{ trip.label }}</span>
+      <small>{{ trip.meta }}</small>
+    </a>
+    {% endfor %}
+    {% if board.focus.more %}
+    <p class="ig-more">และอีก {{ board.focus.more }} เที่ยวในกลุ่มนี้</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  <p class="ig-note">นับเฉพาะถังน้ำมัน 200 ลิตรที่เลยวันส่งแล้วยังไม่ถึงขั้นปิดงาน{% if board.closed_trips %} · ปิดวงแล้ว {{ board.closed_trips }} เที่ยว {{ board.closed_drums }} ถัง{% endif %}{% if board.waiting %} · ยังไม่ถึงวันส่ง {{ board.waiting }} เที่ยว{% endif %}{% if board.held %} · ระงับหรือไม่ส่ง {{ board.held }} เที่ยว{% endif %}</p>
+</section>
+
+{% if sla %}
+<section class="ig-card" id="step-sla">
+  <header class="ig-card-head">
+    <div>
+      <h2>เวลาแต่ละสถานะ</h2>
+      <p>เทียบเวลาเฉลี่ยกับคิวที่ค้าง ถ่ายรูปแล้วยังไม่ยืนยัน หรือกดรวบยอดเร็วผิดปกติ</p>
+    </div>
+  </header>
+  <div class="ig-steps">
+    {% for s in sla.steps %}
+    <article class="ig-step{% if s.overdue_count or s.photo_wait_count %} hot{% elif s.batch_count %} warm{% endif %}">
+      <span class="ig-role">{{ s.role }}</span>
+      <h3>{{ s.label }}</h3>
+      <p class="ig-avg"><b>{{ s.avg_text }}</b><small>เฉลี่ยจาก {{ s.done_count }} ครั้ง · นานสุด {{ s.max_text }}</small></p>
+      <dl>
+        <div><dt>กำลังค้าง</dt><dd>{{ s.active_count }}</dd></div>
+        <div><dt>เกินเกณฑ์</dt><dd class="{% if s.overdue_count %}bad{% endif %}">{{ s.overdue_count }}</dd></div>
+        <div><dt>รวบยอดไว</dt><dd class="{% if s.batch_count %}warn{% endif %}">{{ s.batch_count }}</dd></div>
+        <div><dt>รูปค้าง</dt><dd class="{% if s.photo_wait_count %}bad{% endif %}">{{ s.photo_wait_count }}</dd></div>
+      </dl>
+    </article>
+    {% endfor %}
+  </div>
+  {% if sla.watchlist %}
+  <div class="ig-watch">
+    <header>
+      <h3>เที่ยวที่เวลาผิดปกติ</h3>
+      <span>{{ sla.watchlist_total }} เที่ยว</span>
+    </header>
+    {% for item in sla.watchlist %}
+    <a class="ig-watch-row level-{{ item.level }}" href="{{ item.href }}#step-spans">
+      <span class="ig-pill">{% if item.level == 'high' %}ต้องตาม{% elif item.level == 'medium' %}ควรตรวจ{% else %}ล่าช้า{% endif %}</span>
+      <span class="ig-watch-copy">
+        <b>{{ item.ticket_no }}</b>
+        <small>{{ item.customer_name }} · {{ item.delivery_date }}</small>
+      </span>
+      <small class="ig-watch-why">{{ item.summary }}</small>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="ig-card">
+  <header class="ig-card-head">
+    <div>
+      <h2>ตัวเลขที่อธิบายไม่ได้</h2>
+      <p>เลือกกลุ่มเพื่อดูเฉพาะรายการนั้น</p>
+    </div>
+  </header>
+  <nav class="ig-sevs" aria-label="จำนวนจุดผิดปกติ">
+    <a class="sev-high{% if sev == 'high' %} on{% endif %}" href="{{ all_href if sev == 'high' else high_href }}">
+      <span>ต้องแก้ตอนนี้</span>
+      <b>{{ high_count }}</b>
+    </a>
+    <a class="sev-medium{% if sev == 'medium' %} on{% endif %}" href="{{ all_href if sev == 'medium' else medium_href }}">
+      <span>ควรตรวจ</span>
+      <b>{{ medium_count }}</b>
+    </a>
+    <a class="sev-low{% if sev == 'low' %} on{% endif %}" href="{{ all_href if sev == 'low' else low_href }}">
+      <span>บันทึกไม่ครบ</span>
+      <b>{{ low_count }}</b>
+    </a>
+  </nav>
+  {% if not issues %}
+    <div class="ig-empty">
+      <h3>ไม่พบจุดที่ต้องตรวจ</h3>
+      <p>{% if sev %}ไม่มีรายการในกลุ่มนี้{% else %}ในช่วงนี้ไม่มีช่องว่างหรือตัวเลขที่อธิบายไม่ได้{% endif %}</p>
+    </div>
+  {% else %}
+    <div class="ig-issues">
+      {% for issue in issues %}
+      <section class="ig-issue sev-{{ issue.severity }}">
+        <header>
+          <span class="ig-pill">{% if issue.severity == 'high' %}ต้องแก้{% elif issue.severity == 'medium' %}ควรตรวจ{% else %}บันทึกไม่ครบ{% endif %}</span>
+          <div>
+            <h3>{{ issue.title }}</h3>
+            <p>{{ issue.detail }}</p>
+          </div>
+          <b>{{ issue.count }}</b>
+        </header>
+        {% for item in issue["items"][:40] %}
+          <a class="ig-item" href="{{ item.href }}">
+            <span>{{ item.label }}</span>
+            <small>{{ item.meta }}</small>
+          </a>
+        {% endfor %}
+        {% if issue["items"]|length > 40 %}
+          <p class="ig-more">และอีก {{ issue["items"]|length - 40 }} รายการในช่วงนี้ ใช้ตัวกรองเพื่อเปิดทีละชุด</p>
+        {% endif %}
+      </section>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

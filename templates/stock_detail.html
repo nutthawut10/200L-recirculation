@@ -1,0 +1,287 @@
+{% extends "base.html" %}
+{% block content %}
+{% set ns = namespace(sent=0, back=0, reject=0, missing=false) %}
+{% for trip in counted %}
+  {% set ns.sent = ns.sent + (trip.sent_qty or 0) %}
+  {% if trip.returned_qty is none %}
+    {% set ns.missing = true %}
+  {% else %}
+    {% set ns.back = ns.back + trip.returned_qty %}
+  {% endif %}
+  {% set ns.reject = ns.reject + (trip.reject_product_qty or 0) + (trip.reject_empty_qty or 0) %}
+{% endfor %}
+{% set prior = namespace(sent=0, back=0, reject=0, left=0, missing=false, n=0) %}
+{% for trip in included %}
+  {% set prior.n = prior.n + 1 %}
+  {% set prior.sent = prior.sent + (trip.sent_qty or 0) %}
+  {% set prior.reject = prior.reject + (trip.reject_product_qty or 0) + (trip.reject_empty_qty or 0) %}
+  {% if trip.returned_qty is none %}
+    {% set prior.missing = true %}
+  {% else %}
+    {% set prior.back = prior.back + trip.returned_qty %}
+    {% set prior.left = prior.left + (trip.sent_qty or 0) - trip.returned_qty - (trip.reject_product_qty or 0) - (trip.reject_empty_qty or 0) %}
+  {% endif %}
+{% endfor %}
+{% set opening_qty = card.opening_qty if card.opening_qty is not none else (card.opening.qty if card.opening else 0) %}
+{% set after_quiet = (not ns.missing) and ns.sent == 0 and ns.back == 0 and ns.reject == 0 %}
+{% set scale = [opening_qty, ns.sent, ns.back, ns.reject, prior.sent, prior.back, prior.reject, prior.left, card.balance or 0]|max %}
+
+<section class="page-head stock-id">
+  <p class="eyebrow">การ์ดถัง</p>
+  <h1>{{ card.name }}</h1>
+  <p>{{ card.bp }}{% if card.province %} · {{ card.province }}{% endif %}</p>
+  <div class="stock-tools">
+    <form class="branch-bar" method="post" action="{{ url_for('stock_branch', bp_code=card.bp) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="name" value="">
+      <label class="branch-field">
+        <span>สาขา</span>
+        <div class="branch-pick" data-mode="go" data-readonly="{% if user.role == 'customer' %}1{% else %}0{% endif %}" data-base="{{ url_for('stock_detail', bp_code=card.bp) }}" data-branches="{{ branches|map(attribute='name')|list|tojson|forceescape }}" data-ids="{{ branches|map(attribute='id')|list|tojson|forceescape }}">
+          <input type="search" value="{{ card.branch_name or '' }}" placeholder="ทุกสาขา" autocomplete="off" aria-label="เลือกสาขา">
+          <ul class="branch-menu" hidden></ul>
+        </div>
+      </label>
+    </form>
+    {% if can_open %}
+    <a class="btn" href="{{ url_for('stock_statement', bp_code=card.bp, branch=card.branch.id) if card.branch else url_for('stock_statement', bp_code=card.bp) }}">ใบแจ้งยอด</a>
+    {% endif %}
+  </div>
+  {% if branches|length > 1 and card.branch and not card.carries_opening %}
+  <p class="hint">สาขานี้เริ่มที่ยกมา 0 ยอดยกมาทั้งก้อนอยู่ที่สาขาแรก แล้วบวกเฉพาะเที่ยวที่ส่งมาสาขานี้</p>
+  {% elif branches|length > 1 and card.branch and card.carries_opening %}
+  <p class="hint">สาขานี้ถือยอดยกมาทั้งก้อน สาขาที่เพิ่มทีหลังเริ่มที่ 0</p>
+  {% elif not branches and can_open %}
+  <p class="hint">ยังไม่มีสาขา พิมพ์ชื่อแล้วเลือกเพิ่มสาขา ครั้งหน้าจะอยู่ในรายการ</p>
+  {% endif %}
+  {% if user.role == 'customer' %}
+  <section class="panel" id="open-trips">
+    <h2>เที่ยวที่ยังไม่ปิด</h2>
+    {% set open_trips = counted|selectattr('step', 'lt', 8)|list %}
+    {% if open_trips %}
+    <ul class="open-log">
+      {% for trip in open_trips %}
+      <li>
+        <a href="{{ url_for('ticket_detail', ticket_id=trip.id) }}">{{ trip.ticket_no }}</a>
+        <span>{{ trip.delivery_date|day }} · {{ step_label.get(trip.step) }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="hint">ไม่มีเที่ยวค้างของรหัสนี้</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</section>
+{% if blanks %}
+<section class="panel">
+  <h2>ยังกรอกจำนวนรับคืนไม่ครบ</h2>
+  <p>ปิดยอดการ์ดไม่ได้จนกว่าจะกรอกเที่ยวเหล่านี้</p>
+  {% for trip in blanks[:12] %}
+    <a class="trip" href="{{ url_for('ticket_detail', ticket_id=trip.id) }}">
+      <div class="trip-top"><b>{{ trip.ticket_no }}</b><span class="pill warn">รอกรอก</span></div>
+      <p>{{ trip.delivery_date|day }} · ส่ง {{ trip.sent_qty|qty }} · {{ step_label.get(trip.step) }}</p>
+    </a>
+  {% endfor %}
+  {% if blanks|length > 12 %}<p class="hint">และอีก {{ blanks|length - 12 }} เที่ยวที่ยังไม่กรอก เปิดจากประวัติในการ์ดนี้</p>{% endif %}
+</section>
+{% endif %}
+{% if can_open %}
+<section class="panel">
+  <h2>ปิดงวด</h2>
+  {% if lock %}
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <p style="margin:0">ปิดล่าสุดถึง {{ lock.through_date|day }} โดย {{ lock.locked_by }}{% if lock.note %} · {{ lock.note }}{% endif %}</p>
+      {% if user.role == 'admin' %}
+      <form method="post" action="{{ url_for('admin_lock_delete', lock_id=lock.id) }}" style="margin:0" onsubmit="return confirm('ยืนยันปลดล็อกงวดปิดบัญชีนี้ ?')">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="next" value="{{ request.full_path }}">
+        <button class="btn slim danger" type="submit">ปลดล็อกงวด</button>
+      </form>
+      {% endif %}
+    </div>
+  {% else %}
+    <p>หลังนับถังจริงแล้ว ปิดงวดเพื่อให้การแก้ย้อนหลังต้องมีเหตุผล ถ้ายังมีเที่ยวไม่จบหรือยอดติดลบ ระบบจะให้ยืนยันก่อน</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('stock_lock', bp_code=card.bp) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field">ปิดถึงวันที่<input type="date" name="through" required value="{{ lock.through_date.isoformat() if lock else '' }}"></label>
+    <label class="field">ผู้ปิดงวด<input name="locked_by" required value="{{ user.display_name }}"></label>
+    <label class="field">เหตุผล<textarea name="note" required minlength="4" placeholder="เช่น นับหน้างานวันที่นี้แล้ว"></textarea></label>
+    <button class="btn" type="submit">ปิดงวด</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="panel formula" aria-label="สูตรยอดถัง">
+  {% if card.balance is not none %}
+    <p class="formula-read">คงที่ลูกค้า <b data-count="{{ card.balance }}">{{ card.balance|qty }}</b> ใบ</p>
+  {% elif not card.opening %}
+    <p class="formula-read">ยังสรุปยอดไม่ได้ เพราะยังไม่มียอดยกมา</p>
+  {% elif ns.missing %}
+    <p class="formula-read">ยังสรุปยอดไม่ได้ เพราะมีเที่ยวที่ยังไม่กรอกจำนวนถังที่คืน</p>
+  {% else %}
+    <p class="formula-read">ยังสรุปยอดไม่ได้ เพราะเที่ยวก่อนหน้ายังไม่ปิด</p>
+  {% endif %}
+  <div class="formula-row">
+    <article>
+      <span>ยกมา</span>
+      <strong>{% if card.opening_qty is not none %}{{ card.opening_qty|qty }}{% elif card.opening %}{{ card.opening.qty|qty }}{% else %}—{% endif %}</strong>
+      <div class="meter"><b class="m-open" style="--w: {{ ((opening_qty / scale) * 100) if scale and card.opening else 0 }}%"></b></div>
+    </article>
+    <span class="op" aria-hidden="true">+</span>
+    <article>
+      <span>ส่ง</span>
+      <strong data-count="{{ ns.sent }}">{{ ns.sent|qty }}</strong>
+      <div class="meter"><b class="m-sent" style="--w: {{ ((ns.sent / scale) * 100) if scale else 0 }}%"></b></div>
+    </article>
+    <span class="op" aria-hidden="true">−</span>
+    <article>
+      <span>รับคืน</span>
+      <strong>{% if ns.missing %}—{% else %}<span data-count="{{ ns.back }}">{{ ns.back|qty }}</span>{% endif %}</strong>
+      <div class="meter"><b class="m-back" style="--w: {{ ((ns.back / scale) * 100) if scale and not ns.missing else 0 }}%"></b></div>
+    </article>
+    <span class="op" aria-hidden="true">−</span>
+    <article>
+      <span>ตีคืนและถังเสีย</span>
+      <strong data-count="{{ ns.reject }}">{{ ns.reject|qty }}</strong>
+      <div class="meter"><b class="m-reject" style="--w: {{ ((ns.reject / scale) * 100) if scale else 0 }}%"></b></div>
+    </article>
+    <span class="op" aria-hidden="true">=</span>
+    <article class="result">
+      <span>คงค้าง</span>
+      <strong>{% if card.balance is none %}—{% else %}{{ card.balance|qty }}{% endif %}</strong>
+      <div class="meter"><b class="m-left" style="--w: {{ ((card.balance / scale) * 100) if scale and card.balance is not none else 0 }}%"></b></div>
+    </article>
+  </div>
+  <p class="hint">คงค้าง = ยอดยกมา + ส่ง − ถังสมบูรณ์ที่รับคืน − ตีคืนเต็มถัง − ถังเปล่าเสีย ถังเสียไม่ได้อยู่ในจำนวนถังสมบูรณ์</p>
+</section>
+
+<section class="panel" id="opening">
+  <h2>{% if can_open %}บันทึกยอดนับ{% else %}ยอดที่นับไว้{% endif %}</h2>
+  {% if can_open %}
+  <p class="hint"><a href="{{ url_for('openings') }}">อัปโหลดรายงานยอดถังคงค้างทั้งไฟล์</a> แล้วการ์ดนี้จะใช้ยอดนั้นตั้งแต่วันในรายงาน</p>
+  {% endif %}
+  {% if can_open and card.carries_opening %}
+  <form class="open-form" method="post" action="{{ url_for('stock_opening', bp_code=card.bp) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>วันนับ
+      <input type="date" name="as_of" required value="{{ counted_on.isoformat() }}">
+    </label>
+    <div class="mini-pad">
+      <button type="button" data-dir="-1" aria-label="ลดจำนวน">−</button>
+      <input name="qty" inputmode="numeric" required aria-label="จำนวนที่นับได้" autocomplete="off">
+      <button type="button" data-dir="1" aria-label="เพิ่มจำนวน">+</button>
+    </div>
+    <label>ผู้บันทึก
+      <input name="created_by" required value="{{ user.display_name }}" placeholder="ชื่อ" autocomplete="name">
+    </label>
+    <label>หมายเหตุ
+      <input name="note" placeholder="ไม่บังคับ">
+    </label>
+    <button class="btn" type="submit">บันทึก</button>
+  </form>
+  {% endif %}
+  {% if card.openings %}
+    <ul class="open-log">
+      {% for row in card.openings|reverse %}
+        <li>
+          {% if user.role == 'admin' %}
+          <details class="open-item">
+            <summary class="open-line">
+              <b>{{ row.as_of_date|day }}</b>
+              <span>{% if row.source == 'excel' %}ไฟล์รายงาน {{ row.qty|qty }}{% else %}นับได้ {{ row.qty|qty }}{% endif %}</span>
+              <span>{% if row.variance is none %}ยังไม่มีการ์ดเดิม{% elif row.variance == 0 %}ตรงกับการ์ด{% else %}ผลต่าง {{ row.variance|qty }}{% endif %}</span>
+              <span>{{ row.created_by or "—" }}</span>
+              <span class="btn ghost slim tl-edit-btn">แก้ไข</span>
+            </summary>
+            <div class="tl-editor">
+              <form id="opening-edit-{{ row.id }}" method="post" action="{{ url_for('admin_opening_post', opening_id=row.id) }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="next" value="{{ request.full_path }}">
+                <label class="field">ณ วันที่<input type="date" name="as_of_date" value="{{ row.as_of_date.isoformat() if row.as_of_date else '' }}" required></label>
+                <label class="field">จำนวนถังยกมา<input type="number" min="0" step="1" name="qty" value="{{ row.qty|int if row.qty is not none else 0 }}" required></label>
+                <label class="field">ผู้บันทึก<input name="created_by" value="{{ row.created_by or '' }}"></label>
+                <label class="field">หมายเหตุ<input name="note" value="{{ row.note or '' }}"></label>
+              </form>
+              <div class="tl-actions">
+                <button class="btn slim" type="submit" form="opening-edit-{{ row.id }}">บันทึกยอดยกมา</button>
+                <form method="post" action="{{ url_for('admin_opening_delete', opening_id=row.id) }}" onsubmit="return confirm('ยืนยันลบยอดยกมารายการนี้ ?')">
+                  <input type="hidden" name="csrf" value="{{ csrf }}">
+                  <input type="hidden" name="next" value="{{ request.full_path }}">
+                  <button class="btn slim danger" type="submit">ลบรายการนี้</button>
+                </form>
+              </div>
+            </div>
+          </details>
+          {% else %}
+          <div class="open-line">
+            <b>{{ row.as_of_date|day }}</b>
+            <span>{% if row.source == 'excel' %}ไฟล์รายงาน {{ row.qty|qty }}{% else %}นับได้ {{ row.qty|qty }}{% endif %}</span>
+            <span>{% if row.variance is none %}ยังไม่มีการ์ดเดิม{% elif row.variance == 0 %}ตรงกับการ์ด{% else %}ผลต่าง {{ row.variance|qty }}{% endif %}</span>
+            <span>{{ row.created_by or "—" }}</span>
+          </div>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>ความเคลื่อนไหว</h2>
+  <p class="hint">เรียงจากเก่าไปใหม่ ตัวเลขคงเหลือเป็นยอดสะสมถึงรายการนั้น</p>
+  <ol class="moves">
+    {% for row in card.rows %}
+      {% if row.kind == 'opening' %}
+        <li class="move open">
+          <div>
+            <b>{{ row.date|day }}</b>
+            <span>{% if row.source == 'excel' %}ยกมาจากไฟล์ {{ row.qty|qty }} ใบ{% else %}นับจริง · ยกมา {{ row.qty|qty }} ใบ{% endif %}</span>
+          </div>
+          <div class="move-end"><b>{{ row.balance|qty }}</b><span>คงเหลือ</span></div>
+        </li>
+      {% else %}
+        {% set trip = row.ticket %}
+        <li class="move">
+          <div>
+            <b><a href="{{ url_for('ticket_detail', ticket_id=trip.id) }}">{{ trip.order_raw or trip.ticket_no }}</a></b>
+            <span>{{ trip.delivery_date|day }}{% if trip.plate %} · {{ trip.plate }}{% endif %} · {{ step_label.get(trip.step) }}</span>
+          </div>
+          <div class="move-bars" aria-hidden="true">
+            <i class="m-sent" style="--w: {{ ((trip.sent_qty or 0) / scale * 100) if scale else 0 }}%"></i>
+            <i class="m-back" style="--w: {{ ((trip.returned_qty or 0) / scale * 100) if scale and trip.returned_qty is not none else 0 }}%"></i>
+          </div>
+          <div class="move-nums">
+            <span>ส่ง {{ trip.sent_qty|qty }}</span>
+            <span>คืน {{ trip.returned_qty|qty }}</span>
+            {% if trip.reject_product_qty %}<span>ตีคืน {{ trip.reject_product_qty|qty }}</span>{% endif %}
+            {% if trip.reject_empty_qty %}<span>ถังเสีย {{ trip.reject_empty_qty|qty }}</span>{% endif %}
+            <span>
+              {% if row.pending %}ยังไม่กรอก
+              {% elif row.blocked %}รอเที่ยวก่อนหน้า
+              {% else %}คง {{ row.balance|qty }}{% endif %}
+            </span>
+          </div>
+        </li>
+      {% endif %}
+    {% else %}
+      <li class="move"><span>ยังไม่มีเที่ยว</span></li>
+    {% endfor %}
+  </ol>
+  {% from "partials/pager.html" import pager with context %}
+  {{ pager(card.history_page.page, card.history_page.pages, card.history_page.total, card.history_page.start, card.history_page.end, 'hpage') }}
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll(".mini-pad").forEach(function (pad) {
+  const input = pad.querySelector("input");
+  pad.querySelectorAll("button").forEach(function (button) {
+    button.addEventListener("click", function () {
+      const current = input.value === "" ? 0 : Number(input.value);
+      input.value = String(Math.max(0, current + Number(button.dataset.dir)));
+    });
+  });
+});
+</script>
+{% endblock %}

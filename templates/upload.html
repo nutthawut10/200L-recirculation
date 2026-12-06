@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block content %}
+{% if request.args.get("saved") == "1" %}
+<div class="flash-banner" role="status"><p>บันทึกไฟล์แล้ว และอัปเดตเที่ยวถังหมุนเวียน</p></div>
+{% endif %}
+<section class="page-head">
+  <h1>นำเข้าแผนส่ง</h1>
+  <p>งานของฝ่ายขาย ขั้นดึงแผนจาก ERP ผู้ดูแลเข้าส่วนนี้ได้เช่นกัน</p>
+  <p class="hint"><a href="{{ url_for('field_board', role='sale') }}">กลับคิวฝ่ายขาย</a></p>
+</section>
+
+<section class="panel">
+  <form id="upload-form" method="post" enctype="multipart/form-data" action="{{ url_for('upload_post') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="drop">
+      <input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+      <strong>วางไฟล์ .xlsx ที่นี่</strong>
+      <span>หรือกดเพื่อเลือกไฟล์</span>
+    </label>
+    <button class="btn full" id="upload-submit" style="margin-top:12px" type="submit">บันทึกลงฐานข้อมูล</button>
+    <div class="up-progress" id="upload-progress" hidden>
+      <div class="up-top">
+        <b id="upload-name">ไฟล์</b>
+        <span id="upload-pct">0%</span>
+      </div>
+      <div class="up-track" id="upload-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="กำลังนำเข้า">
+        <i id="upload-bar"></i>
+      </div>
+      <p class="up-label" id="upload-label">กำลังส่งไฟล์</p>
+      <ol class="up-steps">
+        <li data-step="send">ส่งไฟล์</li>
+        <li data-step="read">อ่าน Excel</li>
+        <li data-step="rows">บันทึกแถว</li>
+        <li data-step="tickets">สร้างเที่ยว</li>
+      </ol>
+    </div>
+  </form>
+  <p class="hint" style="margin-top:12px">โครงสร้างตารางถูกตรวจตอนเปิดโปรแกรม{% if schema_added %} เพิ่มคอลัมน์ {{ schema_added|join(", ") }}{% endif %}</p>
+</section>
+
+{% if focus %}
+  <section class="panel">
+    <div class="split">
+      <h2>{{ focus.original_name }}</h2>
+      {% if focus.is_latest %}<span class="pill ok">ล่าสุด</span>{% endif %}
+    </div>
+    <p class="hint">{{ focus.uploaded_at|day }} {{ focus.uploaded_at.strftime("%H:%M") }} · {{ focus.line_count }} แถว · {{ focus.drum_count }} เที่ยวถัง · {{ focus.sheet_count }} ชีต</p>
+    {% if focus.report_from %}<p>วันที่ในแผน {{ focus.report_from|day }}{% if focus.report_to and focus.report_to != focus.report_from %} – {{ focus.report_to|day }}{% endif %}</p>{% endif %}
+    {% for line in (focus.warning_text or "").splitlines() %}
+      <p>{{ line }}</p>
+    {% endfor %}
+    <p><a href="{{ url_for('upload_file', batch_id=focus.id) }}">ดาวน์โหลดไฟล์ต้นฉบับ</a></p>
+    {% if focus.images %}
+      <div class="gallery">
+        {% for image in focus.images %}
+          <a href="{{ url_for('static', filename=image.rel_path) }}" target="_blank" rel="noopener">
+            <img src="{{ url_for('static', filename=image.rel_path) }}" alt="รูปจากชีต {{ image.sheet_name }}">
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+    <p style="margin-top:8px"><a class="btn" href="{{ url_for('excel_sheet', batch=focus.id) }}">เปิดตาราง Excel เพื่อเช็ค</a></p>
+    {% for sheet in focus.sheets %}
+      <p class="hint">{{ sheet.name }} · ระบบรับ {{ sheet.line_count }} แถว</p>
+    {% endfor %}
+    <p style="margin-top:8px"><a href="{{ url_for('data_edit', batch_id=focus.id) }}">แก้ชื่อหรือแทนที่ไฟล์นี้</a></p>
+    {% if user.role in ['admin', 'sale'] %}
+    <button class="btn danger" type="button" style="margin-top:12px"
+      data-purge="{{ url_for('upload_delete', batch_id=focus.id) }}"
+      data-id="{{ focus.id }}"
+      data-name="{{ focus.original_name }}"
+      data-tickets="{{ focus_tickets }}">ลบไฟล์นี้ทั้งหมด</button>
+    {% endif %}
+  </section>
+{% endif %}
+
+{% for batch in batches %}
+  <a class="trip" href="{{ url_for('upload', batch=batch.id) }}">
+    <div class="trip-top">
+      <b>{{ batch.original_name }}</b>
+      {% if batch.is_latest %}<span class="pill ok">ล่าสุด</span>{% elif batch.is_sample %}<span class="pill info">ตัวอย่าง</span>{% endif %}
+    </div>
+    <p>{{ batch.uploaded_at|day }} {{ batch.uploaded_at.strftime("%H:%M") }} · {{ batch.line_count }} แถว · {{ batch.drum_count }} เที่ยวถัง</p>
+  </a>
+{% else %}
+  <section class="panel"><p>ยังไม่มีการนำเข้าไฟล์</p></section>
+{% endfor %}
+{% if focus and user.role in ['admin', 'sale'] %}
+  {% include "_purge_modal.html" %}
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/upload.js') }}?v=2"></script>
+{% endblock %}

@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block body_class %}layout-field layout-job{% endblock %}
+{% block header %}
+<header class="topbar">
+  <a class="brand" href="{{ url_for('login') }}"><strong>ถัง 200 ลิตร</strong></a>
+</header>
+{% endblock %}
+{% block foot %}{% endblock %}
+{% block dock %}{% endblock %}
+{% block content %}
+<div class="visit-desk">
+{% if dead or not ticket %}
+  <section class="panel"><h1>ลิงก์นี้ใช้ไม่ได้แล้ว</h1><p>ให้คนที่ส่งลิงก์เปิดคิวแล้วคัดลอกลิงก์ใหม่ ลิงก์อยู่ได้ 7 วัน</p></section>
+{% else %}
+<section class="page-head">
+  <h1>{{ ticket.customer_name or "ลูกค้า" }}</h1>
+  <p>{{ ticket.ticket_no }} · {{ ticket.delivery_date|day }} · ส่ง {{ ticket.sent_qty|qty }} ถัง</p>
+</section>
+{% include "partials/lock_banner.html" %}
+{% if role == 'customer' and ticket.remark %}
+<aside class="sale-callout" style="margin-bottom:12px">
+  <span>หมายเหตุจากพขร.</span>
+  <strong>{{ ticket.remark }}</strong>
+</aside>
+{% endif %}
+{% if not can_act %}
+  <section class="panel"><p>เที่ยวนี้เดินไปขั้นอื่นแล้ว ลิงก์นี้บันทึกไม่ได้</p></section>
+{% else %}
+{% set reject_photos = namespace(n=0) %}
+{% for photo in ticket.photos or [] %}
+  {% set lower = (photo.rel_path or '')|lower %}
+  {% if lower.endswith('.jpg') or lower.endswith('.jpeg') or lower.endswith('.png') or lower.endswith('.webp') or lower.endswith('.mp4') or lower.endswith('.webm') or lower.endswith('.mov') %}
+    {% set reject_photos.n = reject_photos.n + 1 %}
+  {% endif %}
+{% endfor %}
+<form class="panel visit-form" method="post" data-draft="visit-{{ ticket.id }}-{{ role }}-{{ ticket.step }}" data-photos="{{ reject_photos.n }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="field">ถังเปล่าที่รับคืน (ถังสมบูรณ์)
+    <input name="returned_qty" inputmode="numeric" required placeholder="ถ้าไม่มีให้ใส่ 0" value="{{ '' if ticket.returned_qty is none else ticket.returned_qty|int }}" autocomplete="off">
+  </label>
+  <div class="quick-qty" data-sent="{{ ticket.sent_qty|int if ticket.sent_qty is not none else 0 }}">
+    <button type="button" class="btn ghost slim" data-fill="{{ ticket.sent_qty|int if ticket.sent_qty is not none else 0 }}">คืนครบตามส่ง ({{ ticket.sent_qty|qty }})</button>
+    <button type="button" class="btn ghost slim" data-fill="0">ไม่มีถังคืน (0)</button>
+    <span class="quick-left" id="visit-left-preview"></span>
+  </div>
+  <label class="field">ตีคืนสินค้าเต็มถัง
+    <input name="reject_product_qty" inputmode="numeric" value="{{ ticket.reject_product_qty|int if ticket.reject_product_qty else 0 }}" autocomplete="off">
+  </label>
+  <label class="field">หมายเหตุตีคืนสินค้าเต็มถัง (ถ้ามี)
+    <input name="reject_product_note" value="{{ ticket.reject_product_note or '' }}" placeholder="ระบุเหตุผลที่ตีคืนสินค้าเต็มถัง" autocomplete="off">
+  </label>
+  <label class="field">ถังเปล่าแตกหรือสกปรก
+    <input name="reject_empty_qty" inputmode="numeric" value="{{ ticket.reject_empty_qty|int if ticket.reject_empty_qty else 0 }}" autocomplete="off">
+  </label>
+  <label class="field">หมายเหตุถังเปล่าแตกหรือสกปรก (ถ้ามี)
+    <input name="reject_empty_note" value="{{ ticket.reject_empty_note or '' }}" placeholder="ระบุเหตุผลที่ถังแตกหรือสกปรก" autocomplete="off">
+  </label>
+  {% if role == 'driver' %}
+  <div class="job-fields">
+    <label class="field">ทะเบียนรถ<input name="plate" value="{{ ticket.plate or '' }}" autocomplete="off"></label>
+    <label class="field">เบอร์ส่งลิงก์ให้ลูกค้า<input name="driver_phone" value="{{ ticket.driver_phone or '' }}" inputmode="tel" autocomplete="tel"></label>
+  </div>
+  {% endif %}
+  <label class="field">ชื่อผู้บันทึก<input name="actor_name" required value="{{ (ticket.customer_signer if role == 'customer' else ticket.driver_name) or '' }}" autocomplete="name"></label>
+  <label class="field">หมายเหตุ / เหตุผลที่ส่งกลับ<textarea name="note" placeholder="ระบุหมายเหตุ หรือเหตุผลกรณีส่งกลับให้แก้"></textarea></label>
+  <div class="field-actions" style="margin-top:12px">
+    <button class="btn big" name="action" value="accept" type="submit">ยืนยันยอด</button>
+    <button class="btn danger big" name="action" value="reject" type="submit">ส่งกลับให้แก้</button>
+  </div>
+</form>
+{% endif %}
+{% if can_act or ticket.photos %}
+{% set manage = can_act %}
+{% set evidence_post = url_for('visit_photo', token=token) %}
+{% set evidence_next = url_for('visit', token=token) ~ '#evidence' %}
+{% include "partials/evidence.html" %}
+{% endif %}
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+var visitForm = document.querySelector(".visit-form");
+function visitRejectQty() {
+  if (!visitForm) return 0;
+  return ["reject_product_qty", "reject_empty_qty"].reduce(function (sum, name) {
+    var el = visitForm.querySelector("[name=" + name + "]");
+    var n = !el || el.value === "" ? 0 : Number(el.value);
+    return sum + (isNaN(n) ? 0 : n);
+  }, 0);
+}
+function visitRejectPhotoNeeded() {
+  if (!visitForm) return false;
+  return visitRejectQty() > 0 && Number(visitForm.dataset.photos || "0") <= 0;
+}
+function paintVisitRejectPhoto() {
+  var need = visitRejectPhotoNeeded();
+  var hint = document.getElementById("reject-photo-hint");
+  var box = document.getElementById("evidence");
+  if (hint) hint.hidden = !need;
+  if (box) box.classList.toggle("needs-photo", need);
+}
+if (visitForm) {
+  visitForm.addEventListener("input", paintVisitRejectPhoto);
+  visitForm.addEventListener("submit", function (event) {
+    var button = event.submitter;
+    if (button && button.value === "reject") return;
+    paintVisitRejectPhoto();
+    if (!visitRejectPhotoNeeded()) return;
+    event.preventDefault();
+    var box = document.getElementById("evidence");
+    if (box) box.scrollIntoView({ behavior: "smooth", block: "center" });
+    var file = box && box.querySelector("input[type=file]");
+    if (file) file.focus();
+  });
+  paintVisitRejectPhoto();
+  var quick = document.querySelector(".quick-qty");
+  var back = visitForm.querySelector("[name=returned_qty]");
+  var preview = document.getElementById("visit-left-preview");
+  if (quick && back) {
+    var sent = Number(quick.dataset.sent || 0);
+    function paintVisitLeft() {
+      if (!preview) return;
+      if (back.value === "") {
+        preview.textContent = "ยังไม่ใส่ยอดคืน";
+        return;
+      }
+      var returned = Number(back.value) || 0;
+      var left = sent - returned - visitRejectQty();
+      preview.textContent = "เที่ยวนี้เหลือที่ลูกค้า " + left.toLocaleString("th-TH") + " ใบ";
+    }
+    quick.querySelectorAll("[data-fill]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        back.value = btn.dataset.fill;
+        back.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    });
+    visitForm.addEventListener("input", paintVisitLeft);
+    paintVisitLeft();
+  }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>ผู้ใช้</h1>
+  <p>ค้นหาแล้วเปิดทีละคน ตารางเรียงตามชื่อ หน้าละ 20 คน</p>
+</section>
+
+<form class="member-bar" method="get" action="{{ url_for('users') }}">
+  <input class="member-find" name="q" value="{{ q }}" placeholder="ค้นชื่อ ชื่อผู้ใช้ หรือรหัสลูกค้า" aria-label="ค้นผู้ใช้" autocomplete="off">
+  <select name="role" aria-label="กรองบทบาท" onchange="this.form.requestSubmit()">
+    <option value="">ทุกบทบาท</option>
+    {% for key in roles %}
+      <option value="{{ key }}" {% if role == key %}selected{% endif %}>{{ role_label.get(key) }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn slim ghost" type="submit">ค้นหา</button>
+  <span class="member-count">
+    {% if total %}{{ start }}–{{ end }} จาก {{ total }}{% else %}ไม่พบผู้ใช้{% endif %}
+  </span>
+  <button class="btn slim" type="button" id="open-add">เพิ่มผู้ใช้</button>
+</form>
+
+<div class="member-panel">
+  <div class="table-scroll">
+    <table class="members">
+      <thead>
+        <tr>
+          <th>ชื่อ</th>
+          <th>บทบาท</th>
+          <th>บัตรลูกค้า</th>
+          <th>สถานะ</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for person in rows %}
+        <tr>
+          <td>
+            <div class="member-name">{{ person.display_name }}</div>
+            <div class="member-user">{{ person.username }}</div>
+          </td>
+          <td>{{ role_label.get(person.role, person.role) }}</td>
+          <td>
+            {% if person.bp_code %}
+              <div class="member-name">{{ names.get(person.bp_code, person.bp_code) }}</div>
+              <div class="member-user">{{ person.bp_code }}</div>
+            {% else %}
+              <span class="member-user">ยังไม่ผูก</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if person.id == user.id %}
+              <span class="pill ok">คุณ</span>
+            {% elif person.active %}
+              <span class="pill ok">ใช้งาน</span>
+            {% else %}
+              <span class="pill warn">ปิดอยู่</span>
+            {% endif %}
+          </td>
+          <td class="member-actions">
+            <button
+              type="button"
+              class="btn slim ghost"
+              data-update="{{ url_for('users_update', user_id=person.id) }}"
+              data-delete="{{ url_for('users_delete', user_id=person.id) }}"
+              data-name="{{ person.display_name }}"
+              data-username="{{ person.username }}"
+              data-role="{{ person.role }}"
+              data-bp="{{ person.bp_code or '' }}"
+              data-active="{% if person.active %}yes{% endif %}"
+              data-self="{% if person.id == user.id %}yes{% endif %}"
+            >แก้ไข</button>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td class="member-empty" colspan="5">
+            {% if q or role %}ไม่พบผู้ใช้ตามที่ค้น <a href="{{ url_for('users') }}">ดูทั้งหมด</a>{% else %}ยังไม่มีผู้ใช้{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pages > 1 %}
+  <nav class="pager" aria-label="หน้าผู้ใช้">
+    {% if prev_url %}<a href="{{ prev_url }}">ก่อนหน้า</a>{% else %}<span>ก่อนหน้า</span>{% endif %}
+    <div>
+      {% for link in page_links %}
+        {% if link.on %}<b>{{ link.n }}</b>{% else %}<a href="{{ link.href }}">{{ link.n }}</a>{% endif %}
+      {% endfor %}
+    </div>
+    {% if next_url %}<a href="{{ next_url }}">ถัดไป</a>{% else %}<span>ถัดไป</span>{% endif %}
+  </nav>
+  {% endif %}
+</div>
+
+<dialog id="member-add" aria-labelledby="add-title">
+  <form method="post" action="{{ url_for('users_post') }}">
+    <div class="sheet-head">
+      <h2 id="add-title">เพิ่มผู้ใช้</h2>
+      <button class="btn slim ghost" type="button" data-close>ปิด</button>
+    </div>
+    <div class="sheet-body">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="back_q" value="{{ q }}">
+      <input type="hidden" name="back_role" value="{{ role }}">
+      <input type="hidden" name="back_page" value="{{ page }}">
+      <label class="field">ชื่อ
+        <input name="display_name" required maxlength="80" autocomplete="off">
+      </label>
+      <label class="field">ชื่อผู้ใช้
+        <input name="username" required autocapitalize="none" autocomplete="off">
+      </label>
+      <label class="field">บทบาท
+        <select name="role" data-role-pick>
+          {% for key in roles %}
+            <option value="{{ key }}">{{ role_label.get(key) }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field" data-bp-field hidden>บัตรลูกค้า
+        <select name="bp_code">
+          <option value="">ยังไม่ผูก</option>
+          {% for code, name in customers %}
+            <option value="{{ code }}">{{ name }} · {{ code }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">รหัสผ่าน
+        <input name="password" type="password" required minlength="8" autocomplete="new-password">
+      </label>
+      <label class="field">รหัสผ่านอีกครั้ง
+        <input name="again" type="password" required minlength="8" autocomplete="new-password">
+      </label>
+    </div>
+    <div class="sheet-foot">
+      <span></span>
+      <button class="btn slim" type="submit">เพิ่ม</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="member-edit" aria-labelledby="edit-title">
+  <form id="member-edit-form" method="post">
+    <div class="sheet-head">
+      <h2 id="edit-title">แก้ไขผู้ใช้</h2>
+      <button class="btn slim ghost" type="button" data-close>ปิด</button>
+    </div>
+    <div class="sheet-body">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="back_q" value="{{ q }}">
+      <input type="hidden" name="back_role" value="{{ role }}">
+      <input type="hidden" name="back_page" value="{{ page }}">
+      <input type="hidden" name="role" id="role-lock" disabled>
+      <input type="hidden" name="active" id="active-lock" value="yes" disabled>
+      <label class="field">ชื่อ
+        <input name="display_name" required maxlength="80" autocomplete="off">
+      </label>
+      <label class="field">ชื่อผู้ใช้
+        <input name="username" required autocapitalize="none" autocomplete="off">
+      </label>
+      <label class="field">บทบาท
+        <select name="role" data-role-pick></select>
+      </label>
+      <p class="member-note" id="self-note" hidden>เปลี่ยนบทบาทของตัวเองไม่ได้ เปลี่ยนรหัสที่หน้าบัญชี</p>
+      <label class="field" id="edit-bp" hidden>บัตรลูกค้า
+        <select name="bp_code">
+          <option value="">ยังไม่ผูก</option>
+          {% for code, name in customers %}
+            <option value="{{ code }}">{{ name }} · {{ code }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="check" id="active-row">
+        <input id="active-box" type="checkbox" name="active" value="yes"> เปิดใช้งาน
+      </label>
+      <label class="field">รหัสผ่านใหม่
+        <input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="เว้นว่างถ้าไม่เปลี่ยน">
+      </label>
+      <label class="field">รหัสผ่านอีกครั้ง
+        <input name="again" type="password" minlength="8" autocomplete="new-password" placeholder="เว้นว่างถ้าไม่เปลี่ยน">
+      </label>
+    </div>
+    <div class="sheet-foot">
+      <span></span>
+      <button class="btn slim" type="submit">บันทึก</button>
+    </div>
+  </form>
+  <form id="member-delete-form" method="post">
+    <div class="sheet-danger" id="member-delete-box">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="back_q" value="{{ q }}">
+      <input type="hidden" name="back_role" value="{{ role }}">
+      <input type="hidden" name="back_page" value="{{ page }}">
+      <label class="check"><input type="checkbox" name="confirm" value="yes" required> ยืนยันการลบ</label>
+      <button class="btn danger slim" type="submit">ลบผู้ใช้</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(function () {
+  var add = document.getElementById("member-add");
+  var edit = document.getElementById("member-edit");
+  var form = document.getElementById("member-edit-form");
+  var del = document.getElementById("member-delete-form");
+  var delBox = document.getElementById("member-delete-box");
+  var rolePick = form.querySelector("[data-role-pick]");
+  var addRoles = add.querySelector("[data-role-pick]");
+  addRoles.querySelectorAll("option").forEach(function (option) {
+    rolePick.appendChild(option.cloneNode(true));
+  });
+
+  function syncBp(root) {
+    var pick = root.querySelector("[data-role-pick]");
+    var field = root.querySelector("[data-bp-field], #edit-bp");
+    if (pick && field) field.hidden = pick.value !== "customer";
+  }
+
+  document.getElementById("open-add").addEventListener("click", function () {
+    add.showModal();
+    syncBp(add);
+  });
+  addRoles.addEventListener("change", function () { syncBp(add); });
+  rolePick.addEventListener("change", function () { syncBp(edit); });
+
+  document.querySelectorAll("[data-update]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var self = btn.getAttribute("data-self") === "yes";
+      form.action = btn.getAttribute("data-update");
+      del.action = btn.getAttribute("data-delete");
+      form.display_name.value = btn.getAttribute("data-name") || "";
+      form.username.value = btn.getAttribute("data-username") || "";
+      rolePick.value = btn.getAttribute("data-role") || "sale";
+      rolePick.disabled = self;
+      document.getElementById("role-lock").disabled = !self;
+      document.getElementById("role-lock").value = rolePick.value;
+      var bp = btn.getAttribute("data-bp") || "";
+      var bpSelect = document.querySelector("#edit-bp select");
+      if (bp && !bpSelect.querySelector('option[value="' + CSS.escape(bp) + '"]')) {
+        var extra = document.createElement("option");
+        extra.value = bp;
+        extra.textContent = bp;
+        bpSelect.appendChild(extra);
+      }
+      bpSelect.value = bp;
+      var activeBox = document.getElementById("active-box");
+      activeBox.checked = btn.getAttribute("data-active") === "yes";
+      activeBox.disabled = self;
+      document.getElementById("active-lock").disabled = !self;
+      document.getElementById("active-row").hidden = self;
+      document.getElementById("self-note").hidden = !self;
+      form.password.value = "";
+      form.again.value = "";
+      delBox.hidden = self;
+      del.querySelector("[name=confirm]").checked = false;
+      syncBp(edit);
+      edit.showModal();
+    });
+  });
+
+  document.querySelectorAll("[data-close]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      btn.closest("dialog").close();
+    });
+  });
+})();
+</script>
+{% endblock %}

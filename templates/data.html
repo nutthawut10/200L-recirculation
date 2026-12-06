@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide data-page{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>ไฟล์แผน</h1>
+  <p>นำเข้ารอบ ดูแถวในไฟล์ ถังที่ไม่อยู่ในการ์ด และบันทึกว่าใครจัดการไฟล์</p>
+</section>
+{% include "partials/file_tabs.html" %}
+
+<section class="panel" id="history">
+  <div class="split">
+    <h2>ประวัติไฟล์ {{ history|length }} รอบ</h2>
+    <a class="btn slim" href="{{ url_for('upload') }}">นำเข้าไฟล์ใหม่</a>
+  </div>
+  <p class="hint">รอบคือเลขไฟล์ที่อัปโหลด เลขนี้ไม่เปลี่ยนเมื่อลบรอบอื่น การลบเอาไฟล์และทุกเที่ยวของรอบนั้นออก รวมเที่ยวที่ทำไปแล้ว</p>
+  <div class="history-list">
+    {% for item in history %}
+      {% set batch = item.batch %}
+      <article class="history-row{% if active and active.batch.id == batch.id %} picked{% endif %}">
+        <div class="history-main">
+          <div class="history-title">
+            <b>รอบ #{{ batch.id }}</b>
+            {% if batch.is_latest %}<span class="pill ok">ล่าสุด</span>{% endif %}
+            {% if batch.is_sample %}<span class="pill info">ตัวอย่าง</span>{% endif %}
+            {% if not item.file_ok %}<span class="pill bad">ไฟล์ต้นฉบับหาย</span>{% endif %}
+          </div>
+          <div class="history-file">{{ batch.original_name }}</div>
+          {% if batch.note %}<div class="history-note">{{ batch.note }}</div>{% endif %}
+          <div class="history-facts">
+            <span>นำเข้า {{ batch.uploaded_at|day }} {{ batch.uploaded_at.strftime("%H:%M") }} · {{ batch.uploaded_by or "—" }}</span>
+            {% if batch.updated_at %}
+              <span>แก้ {{ batch.updated_at|day }} {{ batch.updated_at.strftime("%H:%M") }}{% if batch.updated_by %} · {{ batch.updated_by }}{% endif %}</span>
+            {% endif %}
+            <span>แผน {% if batch.report_from %}{{ batch.report_from|day }}{% if batch.report_to and batch.report_to != batch.report_from %} – {{ batch.report_to|day }}{% endif %}{% else %}—{% endif %}</span>
+            <span>{{ batch.line_count or 0 }} แถว</span>
+            <span>{{ batch.drum_count or 0 }} ถัง</span>
+            <span>{{ item.tickets }} ตั๋ว</span>
+          </div>
+        </div>
+        <div class="history-actions">
+          <a class="btn ghost slim" href="{{ url_for('data_table', batch=batch.id) }}#rows">ดูแถว</a>
+          <a class="btn ghost slim" href="{{ url_for('data_edit', batch_id=batch.id) }}">แก้ไข</a>
+          {% if item.file_ok %}<a class="btn ghost slim" href="{{ url_for('upload_file', batch_id=batch.id) }}">ดาวน์โหลด</a>{% endif %}
+          <a class="btn ghost slim" href="{{ url_for('excel_sheet', batch=batch.id) }}">ตาราง Excel</a>
+          <button class="btn danger slim" type="button"
+            data-purge="{{ url_for('data_delete', batch_id=batch.id) }}"
+            data-id="{{ batch.id }}"
+            data-name="{{ batch.original_name }}"
+            data-tickets="{{ item.tickets }}">ลบ</button>
+        </div>
+      </article>
+    {% else %}
+      <p>ยังไม่มีการนำเข้าไฟล์</p>
+    {% endfor %}
+  </div>
+</section>
+
+<form class="panel filter-bar" method="get" action="{{ url_for('data_table') }}#rows">
+  <div class="ff-row">
+    <label class="ff file{% if filters.batch != 'latest' %} on{% endif %}">
+      <span>ไฟล์</span>
+      <select name="batch">
+        <option value="latest" {% if filters.batch == 'latest' %}selected{% endif %}>ไฟล์ล่าสุด</option>
+        <option value="all" {% if filters.batch == 'all' %}selected{% endif %}>ทุกไฟล์</option>
+        {% for item in history %}
+          <option value="{{ item.batch.id }}" {% if filters.batch == item.batch.id|string %}selected{% endif %}>รอบ #{{ item.batch.id }} · {{ item.batch.original_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="ff{% if filters.drum != 'all' %} on{% endif %}">
+      <span>แถว</span>
+      <select name="drum">
+        <option value="all" {% if filters.drum == 'all' %}selected{% endif %}>ทุกสินค้า</option>
+        <option value="recirc" {% if filters.drum == 'recirc' %}selected{% endif %}>ถังหมุนเวียน</option>
+        <option value="oil_200l" {% if filters.drum == 'oil_200l' %}selected{% endif %}>น้ำมัน 200 ลิตร</option>
+        <option value="lecithin_200" {% if filters.drum == 'lecithin_200' %}selected{% endif %}>เลซิติน 200 กก.</option>
+      </select>
+    </label>
+    <label class="ff{% if filters.province %} on{% endif %}">
+      <span>จังหวัด</span>
+      <select name="province">
+        <option value="">ทั้งหมด</option>
+        {% for name in provinces %}
+          <option value="{{ name }}" {% if filters.province == name %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="ff find{% if filters.q %} on{% endif %}">
+      <span>ค้นหา</span>
+      <input type="search" name="q" value="{{ filters.q }}" placeholder="ลูกค้า, สินค้า, เลขที่สั่ง" aria-label="ค้นหา">
+    </label>
+    <div class="ff-actions">
+      <button class="btn slim" type="submit">กรอง</button>
+      <a class="btn ghost slim" href="{{ url_for('data_table') }}">ล้าง</a>
+    </div>
+  </div>
+</form>
+<section class="panel" id="rows">
+  <div class="split rows-head">
+    <div>
+      <h2>
+        {% if active %}รอบ #{{ active.batch.id }}
+        {% elif filters.batch == 'all' %}ทุกไฟล์
+        {% else %}ไฟล์ล่าสุด
+        {% endif %}
+      </h2>
+      <p class="hint">{{ total }} แถว · ถังหมุนเวียนในหน้านี้ {{ drum_qty|qty }} ใบ · แถวรวมถูกตัดออก และช่องลูกค้าว่างถูกเติมจากแถวบน</p>
+    </div>
+    <div class="history-actions">
+      {% if active %}<a class="btn ghost slim" href="{{ url_for('data_edit', batch_id=active.batch.id) }}">แก้ไขรอบนี้</a>{% endif %}
+      {% if active and active.file_ok %}
+        <a class="btn ghost slim" href="{{ url_for('excel_sheet', batch=active.batch.id) }}">ตาราง Excel</a>
+      {% elif filters.batch != 'all' %}
+        <a class="btn ghost slim" href="{{ url_for('excel_sheet', batch=filters.batch) }}">ตาราง Excel</a>
+      {% endif %}
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data lines">
+      <thead>
+        <tr>
+          <th>วันที่</th>
+          <th>ลูกค้า</th>
+          <th>สินค้า</th>
+          <th>จำนวน</th>
+          <th>จังหวัด</th>
+          <th>การส่ง</th>
+          <th>เลขที่สั่ง</th>
+          <th>สถานะ</th>
+          <th>TMS</th>
+          <th>ชนิด</th>
+          <th>แถว</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td>{{ row.delivery_date|day }}</td>
+            <td class="who">{{ row.bp_code or "" }} {{ row.customer_name or row.customer_raw }}{% if row.ship_note %}<br><small>{{ row.ship_note }}</small>{% endif %}</td>
+            <td class="item">{{ row.item_name }}</td>
+            <td class="num">{{ row.qty|qty }}</td>
+            <td>{{ row.province or "—" }}</td>
+            <td>{{ ship_label(row.ship_mode) }}</td>
+            <td>{{ row.order_raw or "—" }}</td>
+            <td>{{ row.erp_status or "—" }}</td>
+            <td>{{ row.tms_status or "—" }}</td>
+            <td>{{ drum_label.get(row.drum_class, row.unit or "—") }}</td>
+            <td>{{ row.excel_row }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="11">ยังไม่มีแถว ให้นำเข้าไฟล์จาก ERP</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% from "partials/pager.html" import pager with context %}
+  {% set start, end = page_bounds(page, total) %}
+  {{ pager(page, pages, total, start, end) }}
+</section>
+<section class="panel" id="audit">
+  <h2>บันทึกการจัดการไฟล์</h2>
+  <p class="hint">ใครนำเข้า แทนที่ไฟล์ หรือลบรอบ</p>
+  {% if audits %}
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr><th>เมื่อ</th><th>ใคร</th><th>ทำอะไร</th><th>เรื่อง</th></tr>
+      </thead>
+      <tbody>
+        {% for row in audits %}
+        <tr>
+          <td>{{ row.created_at|day }} {{ row.created_at.strftime("%H:%M") }}</td>
+          <td>{{ row.actor_name or "—" }}</td>
+          <td>{{ row.action }}</td>
+          <td class="wrap">{{ row.target or "" }}{% if row.note %}<span class="history-note">{{ row.note }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% from "partials/pager.html" import pager with context %}
+  {% set start, end = page_bounds(apage, atotal) %}
+  {{ pager(apage, apages, atotal, start, end, 'apage') }}
+  {% else %}
+  <p>ยังไม่มีบันทึก</p>
+  {% endif %}
+</section>
+{% include "_purge_modal.html" %}
+<p class="app-foot">ช่วงนี้ใช้ไฟล์ส่งออกจาก ERP ยังไม่เชื่อม ERP และ TMS</p>
+{% endblock %}

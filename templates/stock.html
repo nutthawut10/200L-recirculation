@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide stock-page{% endblock %}
+{% block content %}
+<section class="page-head">
+  <h1>การ์ดถัง</h1>
+  <p>ยอดเริ่มจากรายงานยกยอดหรือจำนวนที่นับจริง แล้วบวกถังที่ส่ง หักถังเปล่าที่รับคืน</p>
+  {% if show.opening %}
+  <p class="hint"><a href="{{ url_for('openings') }}">นำเข้ายอดยกมาจาก Excel</a> · <a href="{{ url_for('stock_aging') }}">อายุถังค้างรายสาขา</a></p>
+  {% endif %}
+</section>
+<nav class="stock-stats" aria-label="สรุปและตัวกรองสถานะ">
+  <a class="{% if not board.state %}on{% endif %}" href="{{ url_for('stock', q=board.q, prov=board.province, sort=board.sort) }}">
+    <span>ลูกค้า</span>
+    <b>{{ board.totals.customers }}</b>
+  </a>
+  <div>
+    <span>ส่งออก</span>
+    <b>{{ board.totals.sent|qty }}</b>
+  </div>
+  <a class="{% if board.state == 'wait' %}on{% endif %}{% if board.totals.waiting %} hot{% endif %}" href="{{ url_for('stock', q=board.q, prov=board.province, sort=board.sort, state='wait') }}">
+    <span>รอกรอก</span>
+    <b>{{ board.totals.waiting|qty }}</b>
+  </a>
+  <a class="{% if board.state == 'open' %}on{% endif %}" href="{{ url_for('stock', q=board.q, prov=board.province, sort=board.sort, state='open') }}">
+    <span>ยังสรุปไม่ได้</span>
+    <b>{{ board.totals.open }}</b>
+  </a>
+</nav>
+<form class="yard-filter" id="stock-filter" method="get" action="{{ url_for('stock') }}">
+  <input type="hidden" name="state" value="{{ board.state }}">
+  <label>
+    <span>ค้นหา</span>
+    <input name="q" type="search" value="{{ board.q }}" placeholder="ชื่อลูกค้า สาขา หรือรหัส BP" aria-label="ค้นหาลูกค้า" autocomplete="off">
+  </label>
+  <label>
+    <span>จังหวัด</span>
+    <select name="prov" aria-label="จังหวัด" onchange="this.form.requestSubmit()">
+      <option value="">ทั้งหมด</option>
+      {% for name in board.provinces %}
+        <option value="{{ name }}" {% if board.province == name %}selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    <span>เรียง</span>
+    <select name="sort" aria-label="การเรียง" onchange="this.form.requestSubmit()">
+      <option value="sent" {% if board.sort == 'sent' %}selected{% endif %}>ส่งมากไปน้อย</option>
+      <option value="balance" {% if board.sort == 'balance' %}selected{% endif %}>คงที่ลูกค้ามากไปน้อย</option>
+      <option value="age" {% if board.sort == 'age' %}selected{% endif %}>ค้างนานสุด</option>
+      <option value="wait" {% if board.sort == 'wait' %}selected{% endif %}>รอกรอกมากไปน้อย</option>
+      <option value="trips" {% if board.sort == 'trips' %}selected{% endif %}>เที่ยวมากไปน้อย</option>
+      <option value="name" {% if board.sort == 'name' %}selected{% endif %}>ชื่อ ก-ฮ</option>
+    </select>
+  </label>
+  <div class="yard-actions">
+    <button class="btn slim" type="submit">ค้นหา</button>
+    <a class="btn ghost slim" href="{{ url_for('stock') }}">ล้าง</a>
+  </div>
+</form>
+<p class="hint yard-count">แสดง {{ board.start }}–{{ board.end }} จาก {{ board.total }} ลูกค้า · ตัวเลขด้านบนเป็นของรายการที่ตรงตัวกรอง</p>
+<div class="stock-list">
+  <div class="stock-cols" aria-hidden="true">
+    <span>ลูกค้า</span>
+    <span>ส่ง</span>
+    <span>รับคืน</span>
+    <span>รอกรอก</span>
+    <span>คงที่ลูกค้า</span>
+  </div>
+  {% for row in rows %}
+    {% if row.blocked %}
+      {% set state = "wait" %}
+    {% elif row.balance is none %}
+      {% set state = "nocount" %}
+    {% else %}
+      {% set state = "ready" %}
+    {% endif %}
+    <a class="stock-row {{ state }}" href="{{ url_for('stock_detail', bp_code=row.bp, branch=row.branch_id) if row.branch_id else url_for('stock_detail', bp_code=row.bp) }}">
+      <span class="stock-who">
+        <b>{{ row.name }}{% if row.branch_name %} · {{ row.branch_name }}{% endif %}</b>
+        <small>{{ row.bp }} · {{ row.province or "ไม่ระบุจังหวัด" }} · {{ row.trips }} เที่ยว{% if row.age_days > 7 %} · ค้าง {{ row.age_days }} วัน{% endif %}</small>
+      </span>
+      <span class="stock-num" data-k="ส่ง">{{ row.sent|qty }}</span>
+      <span class="stock-num" data-k="รับคืน">{{ row.returned|qty }}</span>
+      <span class="stock-num{% if row.waiting %} wait{% endif %}" data-k="รอกรอก">{{ row.waiting|qty }}</span>
+      <span class="stock-bal" data-k="คงที่ลูกค้า">
+        {% if state == "ready" %}
+          <strong>{{ row.balance|qty }}</strong>
+        {% elif state == "wait" %}
+          <strong>ยังไม่ปิด</strong>
+        {% else %}
+          <strong>ยังไม่นับ</strong>
+        {% endif %}
+      </span>
+    </a>
+  {% else %}
+    <p class="stock-empty">ไม่พบลูกค้าตามตัวกรอง</p>
+  {% endfor %}
+</div>
+{% from "partials/pager.html" import pager with context %}
+{{ pager(board.page, board.pages, board.total, board.start, board.end) }}
+<script>
+(function () {
+  var form = document.getElementById("stock-filter");
+  if (!form) return;
+  var input = form.querySelector("input[name=q]");
+  var timer;
+  if (input && input.value) {
+    var end = input.value.length;
+    input.focus();
+    if (input.setSelectionRange) input.setSelectionRange(end, end);
+  }
+  if (input) {
+    input.addEventListener("input", function () {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(function () {
+        if (form.requestSubmit) form.requestSubmit();
+        else form.submit();
+      }, 400);
+    });
+  }
+})();
+</script>
+{% endblock %}

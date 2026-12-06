@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block body_class %}layout-wide{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <p class="eyebrow">ใบแจ้งยอด</p>
+    <h1>{{ statement.card.name }}{% if statement.card.branch_name %} · {{ statement.card.branch_name }}{% endif %}</h1>
+    <p>{{ statement.card.bp }}{% if statement.card.province %} · {{ statement.card.province }}{% endif %}</p>
+  </div>
+  <button class="btn" type="button" onclick="window.print()">พิมพ์</button>
+</section>
+<form class="panel filter-bar" method="get">
+  <div class="ff-row">
+    {% if branches %}
+    <label class="ff{% if branch %} on{% endif %}">
+      <span>สาขา</span>
+      <select name="branch" onchange="this.form.requestSubmit()">
+        <option value="">ทุกสาขา</option>
+        {% for item in branches %}
+          <option value="{{ item.id }}" {% if branch and branch.id == item.id %}selected{% endif %}>{{ item.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label class="ff">
+      <span>จาก</span>
+      <input type="date" name="date_from" value="{{ statement.date_from.isoformat() if statement.date_from else '' }}">
+    </label>
+    <label class="ff">
+      <span>ถึง</span>
+      <input type="date" name="date_to" value="{{ statement.date_to.isoformat() if statement.date_to else '' }}">
+    </label>
+    <button class="btn slim" type="submit">แสดงช่วงนี้</button>
+    <a class="btn ghost slim" href="{{ url_for('stock_detail', bp_code=bp_code, branch=branch.id) if branch else url_for('stock_detail', bp_code=bp_code) }}">กลับการ์ด</a>
+  </div>
+</form>
+<section class="panel">
+  <p>ยอดยกมาก่อนช่วงนี้ <b>{% if statement.brought is none %}—{% else %}{{ statement.brought|qty }}{% endif %}</b></p>
+  {% if statement.blocked %}
+    <p class="banner">ปิดยอดช่วงนี้ไม่ได้ เพราะเที่ยว {{ statement.blocked.ticket_no }} วันที่ {{ statement.blocked.delivery_date|day }} ยังไม่กรอกจำนวนรับคืน</p>
+  {% else %}
+    <p>ยอดคงหลังช่วงนี้ <b>{% if statement.closing is none %}—{% else %}{{ statement.closing|qty }}{% endif %}</b></p>
+  {% endif %}
+  <div class="table-wrap">
+    <table class="data" data-page="25">
+      <thead>
+        <tr>
+          <th>วันที่</th>
+          <th>รายการ</th>
+          <th>ส่ง</th>
+          <th>รับคืน</th>
+          <th>ตีคืน</th>
+          <th>คงเหลือ</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in statement.rows %}
+          {% if row.kind == 'opening' %}
+          <tr>
+            <td>{{ row.date|day }}</td>
+            <td>นับยอดยกมา</td>
+            <td></td>
+            <td></td>
+            <td></td>
+            <td>{{ row.balance|qty }}</td>
+          </tr>
+          {% else %}
+          {% set trip = row.ticket %}
+          <tr>
+            <td>{{ trip.delivery_date|day }}</td>
+            <td><a href="{{ url_for('ticket_detail', ticket_id=trip.id) }}">{{ trip.order_raw or trip.ticket_no }}</a></td>
+            <td>{{ trip.sent_qty|qty }}</td>
+            <td>{% if trip.returned_qty is none %}ยังไม่กรอก{% else %}{{ trip.returned_qty|qty }}{% endif %}</td>
+            <td>{{ trip.reject_product_qty|qty }}{% if trip.reject_empty_qty %} · เสีย {{ trip.reject_empty_qty|qty }}{% endif %}</td>
+            <td>{% if row.balance is none %}—{% else %}{{ row.balance|qty }}{% endif %}</td>
+          </tr>
+          {% endif %}
+        {% else %}
+          <tr><td colspan="6">ไม่มีรายการในช่วงนี้</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

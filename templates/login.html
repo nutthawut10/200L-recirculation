@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block body_class %}layout-auth{% endblock %}
+{% block header %}{% endblock %}
+{% block dock %}{% endblock %}
+{% block foot %}{% endblock %}
+{% block content %}
+{% set username = username if username is defined else '' %}
+{% set remember = remember if remember is defined else true %}
+<div class="gate">
+  <div class="gate-shell">
+    {% include "partials/gate_story.html" %}
+    <section class="gate-card">
+      <button type="button" class="theme-toggle top-theme" aria-pressed="false" aria-label="โหมดมืด"><svg class="ico ico-sun" viewBox="0 0 24 24" aria-hidden="true"><path class="rays" pathLength="1" d="M12 3.5v2M12 18.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3.5 12h2M18.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/><circle pathLength="1" cx="12" cy="12" r="3.2"/></svg><span>โหมดมืด</span></button>
+      <p class="eyebrow">บัญชี</p>
+      <h2>เข้าสู่ระบบ</h2>
+      <p class="hint">{% if next_url %}หลังเข้าสู่ระบบจะกลับไปหน้าที่ค้างไว้{% else %}ฝ่ายขาย คลัง ขนส่ง ลูกค้า และผู้ดูแล เห็นคนละส่วนของเที่ยวเดียวกัน{% endif %}</p>
+      <form method="post" action="{{ url_for('login') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+        <label class="field">ชื่อผู้ใช้
+          <input name="username" value="{{ username }}" required maxlength="40" autocomplete="username" autocapitalize="none" spellcheck="false" {% if not username %}autofocus{% endif %}>
+        </label>
+        <label class="field">รหัสผ่าน
+          <span class="secret">
+            <input name="password" type="password" required autocomplete="current-password" {% if username %}autofocus{% endif %}>
+            <button type="button" class="secret-eye" aria-label="แสดงรหัสผ่าน">แสดง</button>
+          </span>
+          <span class="field-note caps-note" hidden>Caps Lock เปิดอยู่</span>
+        </label>
+        <label class="stay">
+          <input type="checkbox" name="remember" value="1" {% if remember %}checked{% endif %}>
+          <span>จำไว้บนเครื่องนี้<small>อยู่ได้ 30 วัน ถ้าไม่เลือก จะออกเมื่อปิดเบราว์เซอร์</small></span>
+        </label>
+        <button class="btn full" type="submit">เข้าสู่ระบบ</button>
+      </form>
+      <p class="gate-switch">{% if has_users %}ยังไม่มีบัญชี? <a href="{{ url_for('register') }}">สมัครลูกค้าหรือขนส่ง</a>{% else %}ยังไม่มีบัญชีในระบบ <a href="{{ url_for('register') }}">สร้างผู้ดูแลคนแรก</a>{% endif %}</p>
+    </section>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var form = document.querySelector(".gate-card form");
+  document.querySelectorAll(".secret").forEach(function (wrap) {
+    var input = wrap.querySelector("input");
+    var button = wrap.querySelector("button");
+    button.addEventListener("click", function () {
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.textContent = show ? "ซ่อน" : "แสดง";
+      button.setAttribute("aria-label", show ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน");
+      input.focus();
+    });
+  });
+  var password = form.querySelector("input[name=password]");
+  var caps = form.querySelector(".caps-note");
+  function syncCaps(event) {
+    var on = event.getModifierState && event.getModifierState("CapsLock");
+    caps.hidden = !on;
+  }
+  password.addEventListener("keyup", syncCaps);
+  password.addEventListener("keydown", syncCaps);
+  password.addEventListener("blur", function () { caps.hidden = true; });
+  form.addEventListener("submit", function (event) {
+    if (form.dataset.sent) {
+      event.preventDefault();
+      return;
+    }
+    form.dataset.sent = "1";
+    var button = form.querySelector("button[type=submit]");
+    button.disabled = true;
+    button.textContent = "กำลังเข้าสู่ระบบ";
+  });
+})();
+</script>
+{% endblock %}

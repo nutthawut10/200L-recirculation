@@ -1,0 +1,32 @@
+<details class="digest-board">
+  <summary class="digest-head">
+    <span class="digest-count" aria-hidden="true"><b>{{ digest.total }}</b><span>เที่ยว</span></span>
+    <span class="digest-intro">
+      <span class="digest-kicker">วันนี้</span>
+      <span class="digest-title">งานค้างที่ควรตาม</span>
+      <span class="digest-note">{{ digest.total }} เที่ยวที่ค้างเกินเกณฑ์ ถ่ายรูปแล้วยังไม่ยืนยัน หรือกดรวบยอดเร็วผิดปกติ</span>
+    </span>
+    {% if digest_link %}
+    <a class="btn slim" href="{{ url_for('insights') }}#step-sla" onmousedown="event.stopPropagation()" onclick="event.stopPropagation()">เปิดจุดผิดปกติ</a>
+    {% endif %}
+    <span class="digest-chevron" aria-hidden="true"></span>
+  </summary>
+  <div class="digest-list">
+    {% for item in digest_items %}
+    <a class="digest-row level-{{ item.level }}" href="{{ item.href }}">
+      <span class="digest-dot" aria-hidden="true"></span>
+      <span class="digest-copy">
+        <span class="digest-line">
+          <b>{{ item.ticket_no }}</b>
+          <span class="digest-name">{{ item.customer_name }}</span>
+        </span>
+        <span class="digest-why">{{ item.summary }}</span>
+      </span>
+      <span class="digest-side">
+        <span class="digest-pill">{% if item.level == 'high' %}ต้องตาม{% else %}ควรตรวจ{% endif %}</span>
+        <span class="digest-where">{% if item.province %}{{ item.province }} · {% endif %}สาย{{ item.band }}</span>
+      </span>
+    </a>
+    {% endfor %}
+  </div>
+</details>

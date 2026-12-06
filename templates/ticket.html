@@ -1,0 +1,680 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "partials/lock_banner.html" %}
+{% set field_role = "in" if viewer == "sc" and ticket.step >= 6 else "out" if viewer == "sc" else "driver" if viewer == "ship" else "customer" if viewer == "customer" else "" %}
+<section class="page-head ticket-top">
+  <div>
+    <p class="eyebrow">{{ ticket.ticket_no }}</p>
+    <h1>{{ ticket.customer_name or "ลูกค้า" }}</h1>
+    <p>{{ ticket.delivery_date|day }} {{ ticket.delivery_time or "" }} · {{ ticket.province or "ไม่ระบุจังหวัด" }} · {{ drum_label.get(ticket.drum_class, "") }}</p>
+    <div class="row-actions" style="margin-top:10px">
+      <button class="btn ghost slim" type="button" id="copy-link" data-link="{{ request.url }}">คัดลอกลิงก์</button>
+      <a class="btn ghost slim" href="{{ url_for('ticket_sheet', ticket_id=ticket.id) }}">ใบสรุปเที่ยว</a>
+      {% if field_role and field_role in yard_roles %}
+        <a class="btn ghost slim" href="{{ url_for('field_job', ticket_id=ticket.id, role=field_role) }}">เปิดหน้างานของส่วนนี้</a>
+      {% endif %}
+      {% if ticket.bp_code and user.role in ["admin", "sale", "sc", "customer"] %}
+        <a class="btn ghost slim" href="{{ url_for('stock_detail', bp_code=ticket.bp_code) }}">การ์ดถัง</a>
+      {% endif %}
+    </div>
+  </div>
+  <span class="pill {{ 'bad' if ticket.status == 'exception' else 'ok' if ticket.step >= 8 else 'info' }}">ขั้น {{ ticket.step }} · {{ step_label.get(ticket.step) }}</span>
+</section>
+
+<p class="hint">เปิดดูได้ทุกส่วนของเที่ยวนี้ บันทึกหรือเพิ่มข้อมูลได้เฉพาะส่วนของ {{ role_label.get(user.role) }}</p>
+{% if mismatches %}
+<div class="banner" style="display:grid;gap:8px">
+  {% for row in mismatches %}
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <span><b>ค่าที่อ่านได้ไม่ตรงตั๋ว</b> · {{ {'plate': 'ทะเบียน', 'quantity': 'จำนวน', 'do_number': 'เลข DO'}.get(row.field_name, row.field_name) }} อ่านได้ <b>{{ row.read_value or '—' }}</b> แต่ในตั๋วเป็น <b>{{ row.ticket_value or '—' }}</b></span>
+    {% if user.role in ['admin', 'sale', 'sc', 'ship'] %}
+    <form method="post" action="{{ url_for('mismatch_clear', mismatch_id=row.id) }}" style="margin:0">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ request.path }}">
+      <button class="btn slim ghost" type="submit">ตรวจแล้ว</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if ticket.ship_note and user.role != "customer" %}
+  <div class="banner">หมายเหตุในไฟล์ ERP: {{ ticket.ship_note }}</div>
+{% endif %}
+{% if ticket.dispatch and ticket.dispatch != 'send' and viewer == "sale" and user.role != "customer" %}
+  {% set held = namespace(text='') %}
+  {% for event in ticket.events %}
+    {% if event.action in ['plan', 'dispatch'] and event.note %}{% set held.text = event.note %}{% endif %}
+  {% endfor %}
+  <div class="banner">{{ dispatch_label.get(ticket.dispatch) }}{% if held.text %} · {{ held.text }}{% endif %} หน้างานจะไม่แสดงเที่ยวนี้</div>
+{% endif %}
+
+{% set trip_left = (ticket.sent_qty or 0) - (ticket.returned_qty or 0) - (ticket.reject_product_qty or 0) - (ticket.reject_empty_qty or 0) if ticket.returned_qty is not none else none %}
+<section class="t-bal" id="live-balance"
+  data-opening="{% if brought is not none %}{{ brought }}{% endif %}"
+  data-sent="{{ ticket.sent_qty or 0 }}"
+  data-back="{% if ticket.returned_qty is not none %}{{ ticket.returned_qty }}{% endif %}"
+  data-reject="{{ ticket.reject_product_qty or 0 }}"
+  data-damaged="{{ ticket.reject_empty_qty or 0 }}">
+  <article>
+    <span>2.4 ยกมา</span>
+    <b>{% if brought is none %}—{% else %}{{ brought|qty }}{% endif %}</b>
+  </article>
+  <article class="sent">
+    <span>2.5 ส่งเที่ยวนี้</span>
+    <b id="card-sent">{{ ticket.sent_qty|qty }}</b>
+  </article>
+  <article class="back">
+    <span>2.6 คืนถังสมบูรณ์</span>
+    <b id="card-back">{{ ticket.returned_qty|qty }}</b>
+  </article>
+  <article class="left">
+    <span>2.7 คงค้างถึงเที่ยวนี้</span>
+    <b id="card-balance">{% if brought is not none and trip_left is not none %}{{ (brought + trip_left)|qty }}{% else %}—{% endif %}</b>
+  </article>
+</section>
+{% if trip_left is not none %}
+<p class="hint">หักลบเที่ยวนี้: ส่ง {{ ticket.sent_qty|qty }} − ถังสมบูรณ์ {{ ticket.returned_qty|qty }} − ตีคืนเต็ม {{ ticket.reject_product_qty|qty }} − ถังเสีย {{ ticket.reject_empty_qty|qty }} = เหลือ {{ trip_left|qty }} ใบ{% if brought is not none %} จึงได้คงค้างถึงเที่ยวนี้ {{ (brought + trip_left)|qty }} ใบ ไม่ใช่ยอดทั้งการ์ดลูกค้า{% endif %}</p>
+{% endif %}
+{% if plant and plant.branch %}
+  <p class="hint">สาขาในรายงานยกยอด: {{ plant.branch }}{% if plant.address1 %} · {{ plant.address1 }}{% endif %}</p>
+{% endif %}
+{% if card and card.opening and card.opening.source == 'excel' %}
+  <p class="hint">ยกมาจากรายงาน ณ {{ card.opening.as_of_date|day }} จำนวน {{ card.opening.qty|qty }} ใบ ทุกเที่ยวที่บันทึกบวกลบจากยอดนี้</p>
+{% elif brought is none and ticket.bp_code and user.role in ["admin", "sale", "sc"] %}
+  <p class="hint"><a href="{{ url_for('stock_detail', bp_code=ticket.bp_code) }}">บันทึกยอดถังยกมา</a> หรือ <a href="{{ url_for('openings') }}">อัปโหลดไฟล์ยกยอด</a> ก่อน จึงจะคำนวณคงค้างได้</p>
+{% endif %}
+
+<nav class="role-row" aria-label="ส่วนของผู้ใช้">
+  <a class="{% if viewer == 'sale' %}on{% endif %}{% if ticket.step in [1, 2, 7] %} is-now{% elif ticket.step > 2 %} is-done{% endif %}" href="{{ url_for('ticket_detail', ticket_id=ticket.id, **{'as': 'sale'}) }}">ฝ่ายขาย<small>{% if ticket.step <= 2 %}แผนส่ง{% elif ticket.step == 7 %}รอรับทราบ{% elif ticket.step >= 8 %}ปิดงานแล้ว{% else %}ส่งถึง SC แล้ว{% endif %}</small></a>
+  <a class="{% if viewer == 'sc' %}on{% endif %}{% if ticket.step in [3, 6] %} is-now{% elif ticket.step > 6 %} is-done{% endif %}" href="{{ url_for('ticket_detail', ticket_id=ticket.id, **{'as': 'sc'}) }}">SC<small>{% if ticket.step < 3 %}ยังไม่ถึง{% elif ticket.step in [3, 6] %}กำลังทำ{% else %}ผ่านแล้ว{% endif %}</small></a>
+  <a class="{% if viewer == 'ship' %}on{% endif %}{% if ticket.step == 4 %} is-now{% elif ticket.step > 4 %} is-done{% endif %}" href="{{ url_for('ticket_detail', ticket_id=ticket.id, **{'as': 'ship'}) }}">ขนส่ง<small>{% if ticket.step < 4 %}ยังไม่ถึง{% elif ticket.step == 4 %}กำลังทำ{% else %}ผ่านแล้ว{% endif %}</small></a>
+  <a class="{% if viewer == 'customer' %}on{% endif %}{% if ticket.step == 5 %} is-now{% elif ticket.step > 5 %} is-done{% endif %}" href="{{ url_for('ticket_detail', ticket_id=ticket.id, **{'as': 'customer'}) }}">ลูกค้า<small>{% if ticket.step < 5 %}ยังไม่ถึง{% elif ticket.step == 5 %}กำลังทำ{% else %}ผ่านแล้ว{% endif %}</small></a>
+</nav>
+{% if not own_section %}
+  <p class="hint">ส่วนนี้ดูได้อย่างเดียว</p>
+{% endif %}
+
+{% if viewer == "sale" %}
+{% set sent_back = namespace(row=none) %}
+{% for event in ticket.events %}
+  {% if event.action == 'reject' %}{% set sent_back.row = event %}{% endif %}
+{% endfor %}
+<section class="panel">
+  <h2>ฝ่ายขาย</h2>
+  {% if ticket.delivery_date and ticket.delivery_date < today and ticket.step <= 2 and (ticket.dispatch or 'send') == 'send' %}
+  <div class="banner">เลยวันส่ง {{ ticket.delivery_date|day }} แล้วยังไม่ส่งต่อคลัง</div>
+  {% endif %}
+  {% if ticket.step <= 2 and sent_back.row %}
+  <div class="banner">ส่งกลับ{% if sent_back.row.role %}จาก {{ sent_back.row.role }}{% endif %}{% if sent_back.row.actor_name %} · {{ sent_back.row.actor_name }}{% endif %}{% if sent_back.row.note %} · {{ sent_back.row.note }}{% endif %}</div>
+  {% endif %}
+  {% if ticket.step > 2 and ticket.step < 7 %}
+    {% set handoff = namespace(row=none) %}
+    {% for event in ticket.events %}
+      {% if event.action == 'accept' and event.to_step == 3 %}{% set handoff.row = event %}{% endif %}
+    {% endfor %}
+    <div class="handed">
+      <b>ส่งต่อแผนก SC แล้ว</b>
+      <p>ตอนนี้เที่ยวอยู่ที่ {{ step_label.get(ticket.step) }} · {{ step_role.get(ticket.step) }}</p>
+      {% if handoff.row %}<small>ส่งเมื่อ {{ handoff.row.created_at|day }} {{ handoff.row.created_at.strftime('%H:%M') }}{% if handoff.row.actor_name %} · {{ handoff.row.actor_name }}{% endif %}</small>{% endif %}
+    </div>
+  {% elif ticket.step == 7 %}
+    <div class="banner">คลังรับคืนแล้ว รอฝ่ายขายรับทราบปิดงาน</div>
+  {% elif ticket.step >= 8 %}
+    <div class="handed">
+      <b>ปิดงานแล้ว</b>
+      <p>ฝ่ายขายรับทราบการปิดงานของเที่ยวนี้แล้ว</p>
+    </div>
+  {% else %}
+    <p class="lane-note">แผนนี้อยู่ที่ฝ่ายขายจนกว่าจะกดส่งต่อคลัง SC ถึงจะเห็นเที่ยวในคิวจ่าย</p>
+  {% endif %}
+  <dl class="t-facts">
+    <div><dt>ลูกค้า</dt><dd>{{ ticket.customer_name or "—" }}{% if ticket.bp_code %} · {{ ticket.bp_code }}{% endif %}</dd></div>
+    <div><dt>เลขที่สั่ง</dt><dd>{{ ticket.order_raw or "—" }}</dd></div>
+    <div class="span2"><dt>จุดส่ง</dt><dd>{{ ticket.province or "ไม่ระบุจังหวัด" }}{% if ticket.admin_note and user.role != "customer" %} · {{ ticket.admin_note }}{% endif %}</dd></div>
+    <div><dt>จำนวนตามไฟล์</dt><dd>{{ ticket.excel_sent_qty|qty }}</dd></div>
+    <div><dt>จำนวนที่ส่ง</dt><dd>{{ ticket.sent_qty|qty }}{% if ticket.sent_adjusted or (ticket.excel_sent_qty is not none and ticket.sent_qty != ticket.excel_sent_qty) %} · ปรับจากไฟล์แล้ว{% endif %}</dd></div>
+    <div><dt>ขั้นตอนนี้</dt><dd>{{ step_label.get(ticket.step) }} · {{ step_role.get(ticket.step) }}</dd></div>
+    <div><dt>แจ้งปิดงาน</dt><dd>{% if ticket.step >= 8 %}รับทราบและปิดงานแล้ว{% elif ticket.step == 7 %}รอฝ่ายขายรับทราบ{% else %}ยังไม่ถึงขั้นแจ้ง{% endif %}</dd></div>
+  </dl>
+  {% if own_section and ticket.step <= 2 %}
+  <form class="sale-edit" method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}" data-sale-plan>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="return_as" value="sale">
+    <input type="hidden" name="role" value="ฝ่ายขาย">
+    <div class="form-grid">
+      <label class="field">สถานะการส่ง
+        <select name="dispatch">
+          {% for key, dlabel in dispatch_label.items() %}
+            <option value="{{ key }}" {% if (ticket.dispatch or 'send') == key %}selected{% endif %}>{{ dlabel }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">ชื่อผู้บันทึก
+        <input name="actor_name" required value="{{ user.display_name }}" placeholder="ฝ่ายขาย">
+      </label>
+      <label class="field wide">สาขาที่ส่ง
+        <div class="branch-pick" data-branches="{{ branches|map(attribute='name')|list|tojson|forceescape }}">
+          <input name="admin_note" value="{{ ticket.admin_note or '' }}" placeholder="ต้องใส่เมื่อส่งตามแผน" autocomplete="off">
+          <ul class="branch-menu" hidden></ul>
+        </div>
+      </label>
+      <label class="field wide">เหตุผล ถ้าระงับหรือไม่ส่งวันนี้
+        <input name="hold_reason" placeholder="เช่น ลูกค้าเลื่อน รถไม่พอ" autocomplete="off">
+      </label>
+    </div>
+    <p class="hint">สาขาจำเป็นเฉพาะตอนส่งตามแผน ถ้าระงับหรือไม่ส่งวันนี้ ใส่เหตุผลสั้นๆ แล้วบันทึกได้โดยไม่ต้องมีสาขา</p>
+    <div class="row-actions">
+      <button class="btn" name="action" value="release" type="submit">ส่งต่อคลัง</button>
+      <button class="btn ghost" name="action" value="plan" type="submit">บันทึกแผนไว้ก่อน</button>
+    </div>
+  </form>
+  {% elif own_section and ticket.step < 8 and ticket.status != 'closed' %}
+  <form class="sale-edit" method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}" data-sale-plan>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="return_as" value="sale">
+    <input type="hidden" name="role" value="ฝ่ายขาย">
+    <input type="hidden" name="action" value="dispatch">
+    <div class="form-grid">
+      <label class="field">สถานะการส่ง
+        <select name="dispatch">
+          {% for key, dlabel in dispatch_label.items() %}
+            <option value="{{ key }}" {% if (ticket.dispatch or 'send') == key %}selected{% endif %}>{{ dlabel }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">ชื่อผู้บันทึก<input name="actor_name" required value="{{ user.display_name }}"></label>
+      <label class="field wide">สาขาที่ส่ง ถ้าจะส่งตามแผน
+        <input name="admin_note" value="{{ ticket.admin_note or '' }}" placeholder="เว้นได้ถ้าระงับหรือไม่ส่ง" autocomplete="off">
+      </label>
+      <label class="field wide">เหตุผล ถ้าระงับหรือไม่ส่งวันนี้
+        <input name="hold_reason" placeholder="เช่น ลูกค้าเลื่อน รถไม่พอ" autocomplete="off">
+      </label>
+    </div>
+    <div class="row-actions">
+      <button class="btn" type="submit">บันทึกสถานะการส่ง</button>
+    </div>
+  </form>
+  {% if ticket.step == 3 %}
+  <form method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}" onsubmit="return confirm('ดึงเที่ยวนี้กลับฝ่ายขาย ก่อนคลังยืนยันจ่าย ?')">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="return_as" value="sale">
+    <input type="hidden" name="role" value="ฝ่ายขาย">
+    <input type="hidden" name="action" value="recall">
+    <input type="hidden" name="actor_name" value="{{ user.display_name }}">
+    <button class="btn ghost" type="submit">ดึงกลับฝ่ายขาย</button>
+  </form>
+  {% endif %}
+  {% if ticket.step != 7 %}
+  <form class="sale-edit" method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="return_as" value="sale">
+    <input type="hidden" name="role" value="ฝ่ายขาย">
+    <input type="hidden" name="action" value="branch">
+    <input type="hidden" name="actor_name" value="{{ user.display_name }}">
+    <label class="field wide">สาขาที่ส่ง
+      <div class="branch-pick" data-branches="{{ branches|map(attribute='name')|list|tojson|forceescape }}">
+        <input name="admin_note" required value="{{ ticket.admin_note or '' }}" placeholder="ค้นหาหรือเพิ่มสาขา" autocomplete="off">
+        <ul class="branch-menu" hidden></ul>
+      </div>
+    </label>
+    <p class="hint">แก้สาขาได้จนกว่าจะปิดงาน คลังและขนส่งเห็นคำใหม่ทันที</p>
+    <button class="btn" type="submit">แก้สาขา</button>
+  </form>
+  {% endif %}
+  {% if ticket.step == 7 %}
+  <form method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="return_as" value="sale">
+    <input type="hidden" name="role" value="ฝ่ายขาย">
+    <input type="hidden" name="action" value="ack">
+    <label class="field">ชื่อผู้บันทึก<input name="actor_name" required value="{{ user.display_name }}"></label>
+    <button class="btn" type="submit">รับทราบการปิดงาน</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+<script>
+document.querySelectorAll("form[data-sale-plan]").forEach(function (form) {
+  form.addEventListener("submit", function (event) {
+    var button = event.submitter;
+    var action = button ? button.value : (form.querySelector("[name=action]") || {}).value;
+    var dispatch = form.querySelector("[name=dispatch]");
+    var branch = form.querySelector("[name=admin_note]");
+    var sending = action === "release" || ((action === "plan" || action === "dispatch") && dispatch && dispatch.value === "send");
+    var reason = form.querySelector("[name=hold_reason]");
+    var holding = dispatch && (dispatch.value === "hold" || dispatch.value === "skip") && action !== "release";
+    if (holding && reason && reason.value.trim().length < 4) {
+      event.preventDefault();
+      reason.focus();
+      reason.setCustomValidity("ใส่เหตุผลสั้นๆ อย่างน้อย 4 ตัวอักษร");
+      reason.reportValidity();
+      return;
+    }
+    if (reason) reason.setCustomValidity("");
+    if (sending && branch && !branch.value.trim()) {
+      event.preventDefault();
+      branch.focus();
+      branch.setCustomValidity("ส่งตามแผนต้องระบุสาขา");
+      branch.reportValidity();
+    } else if (branch) {
+      branch.setCustomValidity("");
+    }
+  });
+});
+</script>
+
+{% elif viewer == "sc" %}
+<section class="panel work">
+  <h2>SC ซัพพลายเชน</h2>
+  {% if ticket.admin_note and user.role != 'customer' %}
+  <aside class="sale-callout">
+    <span>สาขาที่ฝ่ายขายแจ้ง</span>
+    <strong>{{ ticket.admin_note }}</strong>
+  </aside>
+  {% endif %}
+  <p class="lane-note">จำนวนที่จ่าย รับคืน และทะเบียน บันทึกได้เฉพาะ SC ตอนคลังจ่ายและคลังรับคืน เลขที่ DO ให้ขนส่งกรอกจากใบส่งสินค้า</p>
+  <h3 class="subhead">จ่ายออกจากคลัง</h3>
+  {% if own_section and user.role in ["admin", "sc"] and ticket.step == 3 %}
+    <form id="slip-picker" hidden></form>
+    {% set capture = 'plate' %}
+    {% include "partials/slip_capture.html" %}
+  {% endif %}
+  {% if own_section and ticket.step == 3 %}
+    <form class="step-form" method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}" data-draft="ticket-{{ ticket.id }}-sc-out-{{ ticket.step }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="role" value="SC">
+      <div class="form-grid">
+        <label class="field">ชื่อผู้บันทึก<input name="actor_name" required value="{{ user.display_name }}" placeholder="ชื่อที่ใช้ลงนาม"></label>
+        <label class="field">จำนวนที่จ่าย<input name="sent_qty" type="number" min="0" step="1" value="{{ ticket.sent_qty|int if ticket.sent_qty is not none else '' }}"></label>
+        <label class="field">ทะเบียนรถ<input name="plate" value="{{ ticket.plate or '' }}"></label>
+        <label class="field">ชื่อหัวหน้า<input name="supervisor_name" value="{{ ticket.supervisor_name or '' }}"></label>
+        <label class="field wide">หมายเหตุ<textarea name="note" placeholder="ถังแตก ถังหาย หรือเหตุผลที่ส่งกลับ"></textarea></label>
+      </div>
+      <div class="row-actions" style="margin-top:10px">
+        <button class="btn" name="action" value="accept">ยืนยันจ่ายและส่งต่อขนส่ง</button>
+        <button class="btn ghost" name="action" value="save">บันทึกไว้ก่อน</button>
+        <button class="btn danger" name="action" value="reject">ส่งกลับ</button>
+      </div>
+    </form>
+  {% elif ticket.step > 3 %}
+    <p class="whint">จ่ายแล้ว {{ ticket.sent_qty|qty }} ใบ · ทะเบียน {{ ticket.plate or "—" }} · DO {{ ticket.do_number or "—" }} · {{ ticket.warehouse_name or ticket.supervisor_name or "ยังไม่ลงชื่อ" }}</p>
+  {% elif ticket.step == 3 %}
+    <p class="whint">ถึงคิวคลังจ่ายแล้ว จำนวนตามแผน {{ ticket.sent_qty|qty }} ใบ · ทะเบียน {{ ticket.plate or "—" }} · DO {{ ticket.do_number or "—" }}</p>
+  {% else %}
+    <p class="whint">ยังไม่ถึงคิวคลังจ่าย</p>
+  {% endif %}
+
+  <h3 class="subhead">รับถังคืนเข้าคลัง</h3>
+  {% if own_section and ticket.step == 6 %}
+    <form class="step-form" method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}" data-draft="ticket-{{ ticket.id }}-sc-in-{{ ticket.step }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="role" value="SC">
+      <div class="form-grid">
+        <label class="field">ชื่อผู้บันทึก<input name="actor_name" required value="{{ user.display_name }}" placeholder="ชื่อที่ใช้ลงนาม"></label>
+        <label class="field">ถังเปล่าที่คลังรับคืน (ถังสมบูรณ์)<input name="returned_qty" type="number" min="0" step="1" value="{{ '' if ticket.returned_qty is none else ticket.returned_qty|int }}"></label>
+        <label class="field">ตีคืนสินค้าเต็มถัง<input name="reject_product_qty" type="number" min="0" step="1" value="{{ ticket.reject_product_qty|int if ticket.reject_product_qty else 0 }}"></label>
+        <label class="field">ถังเปล่าแตกหรือสกปรก<input name="reject_empty_qty" type="number" min="0" step="1" value="{{ ticket.reject_empty_qty|int if ticket.reject_empty_qty else 0 }}"></label>
+        <label class="field">หมายเหตุตีคืนเต็มถัง<input name="reject_product_note" value="{{ ticket.reject_product_note or '' }}" placeholder="ระบุถ้ามีตีคืนสินค้าเต็มถัง"></label>
+        <label class="field">หมายเหตุถังเปล่าแตก/สกปรก<input name="reject_empty_note" value="{{ ticket.reject_empty_note or '' }}" placeholder="ระบุถ้ามีถังแตกหรือสกปรก"></label>
+        <label class="field wide">หมายเหตุ<textarea name="note" placeholder="จำนวนไม่ตรงหรือรับคืนไม่ได้"></textarea></label>
+      </div>
+      <div class="row-actions" style="margin-top:10px">
+        <button class="btn" name="action" value="accept">ยืนยันรับคืนและปิดงาน</button>
+        <button class="btn ghost" name="action" value="save">บันทึกไว้ก่อน</button>
+        <button class="btn danger" name="action" value="reject">ส่งกลับให้ขนส่ง</button>
+      </div>
+    </form>
+  {% elif ticket.step > 6 %}
+    <p class="whint">รับคืนแล้ว {{ ticket.returned_qty|qty }} ใบ และบันทึกแจ้งฝ่ายขายกับลูกค้าแล้ว ยังไม่ส่งอีเมล</p>
+  {% elif ticket.step == 6 %}
+    <p class="whint">ถึงคิวคลังรับคืนแล้ว คืนที่บันทึกไว้ {{ ticket.returned_qty|qty }} ใบ</p>
+  {% else %}
+    <p class="whint">ยังไม่ถึงคิวคลังรับคืน รอขนส่งและลูกค้าตรวจก่อน</p>
+  {% endif %}
+</section>
+
+{% elif viewer == "ship" %}
+<section class="panel work">
+  <h2>ขนส่ง</h2>
+  <p class="lane-note">จุดส่ง จำนวนที่คลังจ่าย และถังที่รับคืน บันทึกถังคืนกับเบอร์ได้เฉพาะขนส่งตอนอยู่ที่คลังลูกค้า</p>
+  <dl class="t-facts">
+    <div class="span2"><dt>จุดส่ง</dt><dd>{{ ticket.province or "ไม่ระบุจังหวัด" }}{% if ticket.admin_note and user.role != "customer" %} · {{ ticket.admin_note }}{% endif %}</dd></div>
+    <div><dt>จำนวนที่จ่าย</dt><dd>{{ ticket.sent_qty|qty }}</dd></div>
+    <div><dt>ทะเบียน</dt><dd>{{ ticket.plate or "—" }}</dd></div>
+  </dl>
+  {% if own_section and user.role in ["admin", "ship"] and ticket.step == 4 %}
+    <form id="slip-picker" hidden></form>
+    {% set capture = 'slip' %}
+    {% include "partials/slip_capture.html" %}
+  {% endif %}
+  {% if own_section and ticket.step == 4 %}
+    <form class="step-form" method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}" data-draft="ticket-{{ ticket.id }}-ship-{{ ticket.step }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="role" value="พขร.">
+      <div class="form-grid">
+        <label class="field">ชื่อผู้บันทึก<input name="actor_name" required value="{{ user.display_name }}" placeholder="ชื่อพขร."></label>
+        <label class="field">ถังเปล่าที่รับคืน (ถังสมบูรณ์)<input name="returned_qty" type="number" min="0" step="1" inputmode="numeric" placeholder="ไม่มีให้ใส่ 0" value="{{ '' if ticket.returned_qty is none else ticket.returned_qty|int }}"></label>
+        <label class="field">ตีคืนเต็มถัง<input name="reject_product_qty" type="number" min="0" step="1" value="{{ ticket.reject_product_qty|int if ticket.reject_product_qty else 0 }}"></label>
+        <label class="field">ถังเปล่าแตกหรือสกปรก<input name="reject_empty_qty" type="number" min="0" step="1" value="{{ ticket.reject_empty_qty|int if ticket.reject_empty_qty else 0 }}"></label>
+        <label class="field">หมายเหตุตีคืนเต็มถัง<input name="reject_product_note" value="{{ ticket.reject_product_note or '' }}" placeholder="ระบุถ้ามีตีคืนสินค้าเต็มถัง"></label>
+        <label class="field">หมายเหตุถังเปล่าแตก/สกปรก<input name="reject_empty_note" value="{{ ticket.reject_empty_note or '' }}" placeholder="ระบุถ้ามีถังแตกหรือสกปรก"></label>
+        <label class="field">ทะเบียนรถ<input name="plate" value="{{ ticket.plate or '' }}"></label>
+        <label class="field">เลขที่ DO<input name="do_number" value="{{ ticket.do_number or '' }}"></label>
+        <label class="field">เบอร์ส่งลิงก์ให้ลูกค้า<input name="driver_phone" value="{{ ticket.driver_phone or '' }}" inputmode="tel" placeholder="ต้องกรอกก่อนยืนยัน"></label>
+        <label class="field wide">หมายเหตุถึงลูกค้า<textarea name="note" placeholder="ถังแตก ถังสกปรก หรือลูกค้าไม่มีถังคืน"></textarea></label>
+      </div>
+      <div class="row-actions" style="margin-top:10px">
+        <button class="btn" name="action" value="accept">ยืนยันและส่งให้ลูกค้าตรวจ</button>
+        <button class="btn ghost" name="action" value="save">บันทึกไว้ก่อน</button>
+        <button class="btn danger" name="action" value="reject">ส่งกลับคลัง</button>
+      </div>
+    </form>
+  {% elif ticket.step > 4 %}
+    <p class="whint">บันทึกแล้ว คืน {{ ticket.returned_qty|qty }} ใบ{% if user.role != "customer" %} · เบอร์ {{ ticket.driver_phone or "—" }}{% endif %} · {{ ticket.driver_name or "ยังไม่ลงชื่อ" }}</p>
+  {% elif ticket.step == 4 %}
+    <p class="whint">ถึงคิวขนส่งแล้ว คืนที่บันทึกไว้ {{ ticket.returned_qty|qty }} ใบ{% if user.role != "customer" and ticket.driver_phone %} · เบอร์ {{ ticket.driver_phone }}{% endif %}</p>
+  {% else %}
+    <p class="whint">ยังไม่ถึงคิวขนส่ง รอ SC จ่ายออกจากคลังก่อน</p>
+  {% endif %}
+</section>
+
+{% else %}
+<section class="panel work">
+  <h2>ลูกค้า</h2>
+  <p class="lane-note">จำนวนที่ส่งมาและหมายเหตุจากพขร. ยืนยันรับของได้เฉพาะลูกค้าตอนตรวจรับ ไม่เห็นแผนภายในของฝ่ายขายและเบอร์พขร.</p>
+  <dl class="t-facts">
+    <div><dt>วันที่ส่ง</dt><dd>{{ ticket.delivery_date|day }} {{ ticket.delivery_time or "" }}</dd></div>
+    <div><dt>จำนวนที่ส่งมา</dt><dd>{{ ticket.sent_qty|qty }}</dd></div>
+    <div class="span2"><dt>หมายเหตุจากพขร.</dt><dd>{{ ticket.remark or "พขร.ยังไม่ได้บันทึกหมายเหตุ" }}</dd></div>
+  </dl>
+  {% if own_section and ticket.step == 5 %}
+    <form class="step-form" method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}" data-draft="ticket-{{ ticket.id }}-customer-{{ ticket.step }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="role" value="ลูกค้า">
+      <div class="form-grid">
+        <label class="field">ชื่อผู้ตรวจรับ<input name="actor_name" required value="{{ user.display_name }}" placeholder="ชื่อที่ใช้ลงนาม"></label>
+        <label class="field">จำนวนถังที่คืน (ถังสมบูรณ์)<input name="returned_qty" type="number" min="0" step="1" value="{{ '' if ticket.returned_qty is none else ticket.returned_qty|int }}"></label>
+        <label class="field">ตีคืนสินค้าเต็มถัง<input name="reject_product_qty" type="number" min="0" step="1" value="{{ ticket.reject_product_qty|int if ticket.reject_product_qty else 0 }}"></label>
+        <label class="field">ถังเปล่าแตกหรือสกปรก<input name="reject_empty_qty" type="number" min="0" step="1" value="{{ ticket.reject_empty_qty|int if ticket.reject_empty_qty else 0 }}"></label>
+        <label class="field">หมายเหตุตีคืนเต็มถัง<input name="reject_product_note" value="{{ ticket.reject_product_note or '' }}" placeholder="ระบุถ้ามีตีคืนสินค้าเต็มถัง"></label>
+        <label class="field">หมายเหตุถังเปล่าแตก/สกปรก<input name="reject_empty_note" value="{{ ticket.reject_empty_note or '' }}" placeholder="ระบุถ้ามีถังแตกหรือสกปรก"></label>
+        <label class="field wide">หมายเหตุ<textarea name="note" placeholder="จำนวนไม่ตรงตามที่พขร.แจ้ง"></textarea></label>
+      </div>
+      <div class="row-actions" style="margin-top:10px">
+        <button class="btn" name="action" value="accept">ยืนยันรับของ</button>
+        <button class="btn ghost" name="action" value="save">บันทึกไว้ก่อน</button>
+        <button class="btn danger" name="action" value="reject">ส่งกลับให้ขนส่งแก้</button>
+      </div>
+    </form>
+  {% elif ticket.step > 5 %}
+    <p class="whint">{% if ticket.step >= 8 %}ตรวจรับแล้ว และบันทึกแจ้งลูกค้าในระบบ ยังไม่ส่งอีเมล{% else %}ตรวจรับแล้ว รอคลังรับถังคืน{% endif %} · {{ ticket.customer_signer or "ยังไม่ลงชื่อ" }}</p>
+  {% elif ticket.step == 5 %}
+    <p class="whint">ถึงคิวลูกค้าตรวจรับแล้ว คืนที่บันทึกไว้ {{ ticket.returned_qty|qty }} ใบ</p>
+  {% else %}
+    <p class="whint">ยังไม่ถึงคิวลูกค้า รอขนส่งบันทึกที่คลังลูกค้าก่อน</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% set manage = can_photo %}
+{% set evidence_next = url_for('ticket_detail', ticket_id=ticket.id) ~ '#evidence' %}
+{% include "partials/evidence.html" %}
+
+{% if spans %}
+<section class="panel span-panel" id="step-spans">
+  <header class="span-head">
+    <div>
+      <h2>ระยะเวลาแต่ละสถานะ</h2>
+      <p class="hint">ติดตามเวลาเข้าคิว เวลาจบ และระยะเวลาที่ใช้ เพื่อตรวจการลืมกรอกหน้างาน การกดรวบยอด หรือคิวที่ค้างผิดปกติ</p>
+    </div>
+    <div class="span-totals">
+      <span>เวลารวมทั้งเที่ยว <b>{{ spans.total_text }}</b></span>
+      {% if spans.yard_sec is not none %}<span>เฉพาะหน้างาน <b>{{ spans.yard_text }}</b></span>{% endif %}
+    </div>
+  </header>
+  {% if spans.anomalies %}
+  <div class="span-alerts">
+    {% for item in spans.anomalies %}
+      {% if not (user.role == 'customer' and item.step == 2) %}
+      <div class="span-alert sev-{{ item.level }}">
+        <b>{{ item.step_label }} ({{ item.role }})</b> · {{ item.text }}
+      </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="table-wrap">
+    <table class="span-table">
+      <thead>
+        <tr>
+          <th>ขั้นตอน</th>
+          <th>ผู้รับผิดชอบ</th>
+          <th>เริ่มเข้าคิว</th>
+          <th>บันทึกจบ</th>
+          <th>ใช้เวลา</th>
+          <th>สถานะการกรอก</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in spans.spans %}
+          {% if not (user.role == 'customer' and row.step == 2) %}
+          <tr class="span-row is-{{ row.state }}">
+            <td>
+              <b>{{ row.label }}</b>
+              {% if row.round > 1 %}<small class="span-round">รอบที่ {{ row.round }}</small>{% endif %}
+            </td>
+            <td>{{ row.role }}{% if row.actor and row.actor != '—' and row.actor != row.role %} · {{ row.actor }}{% endif %}</td>
+            <td>{{ row.start_text }}</td>
+            <td>
+              {{ row.end_text }}
+              {% if row.photo_text %}<small class="span-photo">ถ่ายรูป {{ row.photo_text }}</small>{% endif %}
+            </td>
+            <td><b>{{ row.duration_text }}</b></td>
+            <td>
+              <span class="span-badge level-{{ row.badge.level }}">{{ row.badge.text }}</span>
+              {% if row.flags|length > 1 %}
+                {% for extra in row.flags[1:] %}
+                  <span class="span-badge level-{{ extra.level }}">{{ extra.text }}</span>
+                {% endfor %}
+              {% endif %}
+            </td>
+          </tr>
+          {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>ประวัติทั้งเที่ยว</h2>
+  <ul class="timeline">
+    {% for event in ticket.events|reverse %}
+      {% if not (user.role == 'customer' and event.role == 'ฝ่ายขาย') %}
+      <li>
+        <div class="tl-body">
+          <b>{{ action_label.get(event.action, event.action) }}</b> · {{ event.role or "พนักงาน" }} · {{ event.actor_name or "—" }}
+          <small>{{ event.created_at|day }} {{ event.created_at.strftime("%H:%M") }}</small>
+          {% if event.note %}<span class="tl-note">{{ event.note }}</span>{% endif %}
+        </div>
+        {% if user.role == 'admin' %}
+        <button class="btn ghost slim tl-edit-btn" type="button" data-tl-edit
+          data-save="{{ url_for('admin_event_post', event_id=event.id) }}"
+          data-delete="{{ url_for('admin_event_delete', event_id=event.id) }}"
+          data-label="{{ action_label.get(event.action, event.action) }}"
+          data-actor="{{ event.actor_name or '' }}"
+          data-role="{{ event.role or '' }}"
+          data-started="{{ event.started_at.strftime('%Y-%m-%dT%H:%M') if event.started_at else '' }}"
+          data-created="{{ event.created_at.strftime('%Y-%m-%dT%H:%M') if event.created_at else '' }}"
+          data-note="{{ event.note or '' }}">แก้ไข</button>
+        {% endif %}
+      </li>
+      {% endif %}
+    {% endfor %}
+  </ul>
+</section>
+{% if user.role == 'admin' %}
+<dialog class="sheet tx-modal" id="tl-event-modal" aria-labelledby="tl-event-title">
+  <form id="tl-event-form" method="post">
+    <div class="sheet-head">
+      <h2 id="tl-event-title">แก้ไขประวัติ</h2>
+      <button class="btn slim ghost" type="button" data-tl-close>ปิด</button>
+    </div>
+    <div class="sheet-body tx-grid">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <label class="field">ผู้บันทึก<input name="actor_name" autocomplete="off"></label>
+      <label class="field">บทบาท<input name="role" autocomplete="off"></label>
+      <label class="field">เวลาเริ่ม<input type="datetime-local" name="started_at"></label>
+      <label class="field">เวลาจบ<input type="datetime-local" name="created_at"></label>
+      <label class="field wide">หมายเหตุ<input name="note" autocomplete="off"></label>
+    </div>
+    <div class="sheet-foot">
+      <span></span>
+      <button class="btn" type="submit">บันทึก</button>
+    </div>
+  </form>
+  <form id="tl-event-delete" method="post" class="sheet-danger" onsubmit="return confirm('ยืนยันลบประวัติรายการนี้ ?')">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <span>ลบประวัติรายการนี้ออกจากเที่ยว</span>
+    <button class="btn slim danger" type="submit">ลบรายการนี้</button>
+  </form>
+</dialog>
+<script>
+(function () {
+  var modal = document.getElementById("tl-event-modal");
+  var form = document.getElementById("tl-event-form");
+  var del = document.getElementById("tl-event-delete");
+  if (!modal || !form || !del || !modal.showModal) return;
+  document.querySelectorAll("[data-tl-edit]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      form.action = btn.dataset.save || "";
+      del.action = btn.dataset.delete || "";
+      form.actor_name.value = btn.dataset.actor || "";
+      form.role.value = btn.dataset.role || "";
+      form.started_at.value = btn.dataset.started || "";
+      form.created_at.value = btn.dataset.created || "";
+      form.note.value = btn.dataset.note || "";
+      document.getElementById("tl-event-title").textContent = "แก้ไขประวัติ · " + (btn.dataset.label || "");
+      modal.showModal();
+    });
+  });
+  modal.querySelectorAll("[data-tl-close]").forEach(function (btn) {
+    btn.addEventListener("click", function () { modal.close(); });
+  });
+  modal.addEventListener("click", function (event) {
+    if (event.target === modal) modal.close();
+  });
+})();
+</script>
+{% endif %}
+{% if user.role == 'admin' %}
+<details class="panel" id="admin-master-edit">
+  <summary><b>ผู้ดูแลระบบ: แก้ไขข้อมูลตั๋วงานทุกช่อง (Master Override)</b> · <a href="{{ url_for('admin_transactions', tab='tickets', q=ticket.ticket_no) }}">เปิดศูนย์แก้ไขรายการ</a></summary>
+  <form class="step-form" method="post" action="{{ url_for('admin_ticket_post', ticket_id=ticket.id) }}" style="margin-top:12px">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <div class="form-grid">
+      <label class="field">ขั้นตอน (Step)
+        <select name="step">
+          {% for num, label, rname in steps %}
+          <option value="{{ num }}" {% if ticket.step == num %}selected{% endif %}>{{ num }}. {{ label }} ({{ rname }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">สถานะตั๋ว
+        <select name="status">
+          <option value="open" {% if ticket.status == 'open' %}selected{% endif %}>กำลังดำเนินการ (open)</option>
+          <option value="exception" {% if ticket.status == 'exception' %}selected{% endif %}>ส่งกลับให้แก้ (exception)</option>
+          <option value="closed" {% if ticket.status == 'closed' %}selected{% endif %}>ปิดงานแล้ว (closed)</option>
+        </select>
+      </label>
+      <label class="field">สถานะการส่ง
+        <select name="dispatch">
+          {% for k, dlabel in dispatch_label.items() %}
+          <option value="{{ k }}" {% if (ticket.dispatch or 'send') == k %}selected{% endif %}>{{ dlabel }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="field">วันที่ส่ง<input type="date" name="delivery_date" value="{{ ticket.delivery_date.isoformat() if ticket.delivery_date else '' }}"></label>
+      <label class="field">เวลาส่ง<input name="delivery_time" value="{{ ticket.delivery_time or '' }}" placeholder="เช่น 08:00"></label>
+      <label class="field">รหัสลูกค้า (BP)<input name="bp_code" value="{{ ticket.bp_code or '' }}"></label>
+      <label class="field wide">ชื่อลูกค้า<input name="customer_name" value="{{ ticket.customer_name or '' }}"></label>
+      <label class="field">จังหวัด<input name="province" value="{{ ticket.province or '' }}"></label>
+      <label class="field">สาขาที่ส่ง<input name="admin_note" value="{{ ticket.admin_note or '' }}"></label>
+      <label class="field">เลขที่สั่ง (Order)<input name="order_raw" value="{{ ticket.order_raw or '' }}"></label>
+      <label class="field">สินค้า<input name="item_name" value="{{ ticket.item_name or '' }}"></label>
+      <label class="field">จำนวนส่งจริง (ถัง)<input type="number" min="0" step="1" name="sent_qty" value="{{ ticket.sent_qty|int if ticket.sent_qty is not none else 0 }}"></label>
+      <label class="field">จำนวนตามแผน Excel<input type="number" min="0" step="1" name="excel_sent_qty" value="{{ ticket.excel_sent_qty|int if ticket.excel_sent_qty is not none else 0 }}"></label>
+      <label class="field">ถังเปล่าที่รับคืน (เว้นว่าง = ยังไม่กรอก)<input type="number" min="0" step="1" name="returned_qty" value="{{ '' if ticket.returned_qty is none else ticket.returned_qty|int }}" placeholder="ว่าง = ยังไม่กรอก"></label>
+      <label class="field">ตีคืนสินค้าเต็มถัง<input type="number" min="0" step="1" name="reject_product_qty" value="{{ ticket.reject_product_qty|int if ticket.reject_product_qty else 0 }}"></label>
+      <label class="field">ถังเปล่าแตก/สกปรก<input type="number" min="0" step="1" name="reject_empty_qty" value="{{ ticket.reject_empty_qty|int if ticket.reject_empty_qty else 0 }}"></label>
+      <label class="field">ทะเบียนรถ<input name="plate" value="{{ ticket.plate or '' }}"></label>
+      <label class="field">เลขที่ DO<input name="do_number" value="{{ ticket.do_number or '' }}"></label>
+      <label class="field">เบอร์พขร.<input name="driver_phone" value="{{ ticket.driver_phone or '' }}"></label>
+      <label class="field">ผู้บันทึกคลัง (SC)<input name="warehouse_name" value="{{ ticket.warehouse_name or '' }}"></label>
+      <label class="field">หัวหน้าคลัง<input name="supervisor_name" value="{{ ticket.supervisor_name or '' }}"></label>
+      <label class="field">ชื่อพขร.<input name="driver_name" value="{{ ticket.driver_name or '' }}"></label>
+      <label class="field">ผู้ตรวจรับลูกค้า<input name="customer_signer" value="{{ ticket.customer_signer or '' }}"></label>
+      <label class="field wide">หมายเหตุตีคืนเต็มถัง<input name="reject_product_note" value="{{ ticket.reject_product_note or '' }}"></label>
+      <label class="field wide">หมายเหตุถังเปล่าแตก/สกปรก<input name="reject_empty_note" value="{{ ticket.reject_empty_note or '' }}"></label>
+      <label class="field wide">หมายเหตุจากพขร.<input name="remark" value="{{ ticket.remark or '' }}"></label>
+      <label class="field wide">เหตุผลการแก้ไข (บันทึกในประวัติ)<input name="reason" placeholder="ระบุเหตุผลสั้นๆ เช่น แก้ยอดตามใบตรวจนับจริง"></label>
+    </div>
+    <button class="btn" style="margin-top:10px" type="submit">บันทึกการแก้ไขทั้งหมด</button>
+  </form>
+</details>
+{% endif %}
+{% if own_section and viewer == 'sale' and user.role in ['admin', 'sale'] and ticket.step < 8 and ticket.status != 'closed' %}
+<details class="panel">
+  <summary><b>แก้จำนวนที่ส่ง</b> โดยไม่ขยับขั้นงาน</summary>
+  <form class="step-form" method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}" data-draft="ticket-{{ ticket.id }}-sale-correct-{{ ticket.step }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="return_as" value="sale">
+    <input type="hidden" name="action" value="correct">
+    <input type="hidden" name="role" value="ฝ่ายขาย">
+    <div class="form-grid">
+      <label class="field">ชื่อผู้บันทึก<input name="actor_name" required value="{{ user.display_name }}"></label>
+      <label class="field">จำนวนตามไฟล์<input value="{{ ticket.excel_sent_qty|int if ticket.excel_sent_qty is not none else 0 }}" disabled></label>
+      <label class="field">จำนวนที่ส่ง<input name="sent_qty" type="number" min="0" step="1" value="{{ ticket.sent_qty|int if ticket.sent_qty is not none else 0 }}"></label>
+      {% if user.role == 'admin' %}
+      <label class="field">ถังเปล่าที่รับคืน (ถังสมบูรณ์)<input name="returned_qty" type="number" min="0" step="1" value="{{ '' if ticket.returned_qty is none else ticket.returned_qty|int }}"></label>
+      <label class="field">ตีคืนเต็มถัง<input name="reject_product_qty" type="number" min="0" step="1" value="{{ ticket.reject_product_qty|int if ticket.reject_product_qty else 0 }}"></label>
+      <label class="field">ถังเปล่าแตก<input name="reject_empty_qty" type="number" min="0" step="1" value="{{ ticket.reject_empty_qty|int if ticket.reject_empty_qty else 0 }}"></label>
+      <label class="field">หมายเหตุตีคืนเต็มถัง<input name="reject_product_note" value="{{ ticket.reject_product_note or '' }}" placeholder="ระบุถ้ามีตีคืนสินค้าเต็มถัง"></label>
+      <label class="field">หมายเหตุถังเปล่าแตก/สกปรก<input name="reject_empty_note" value="{{ ticket.reject_empty_note or '' }}" placeholder="ระบุถ้ามีถังแตกหรือสกปรก"></label>
+      <label class="field">ทะเบียน<input name="plate" value="{{ ticket.plate or '' }}"></label>
+      <label class="field">DO<input name="do_number" value="{{ ticket.do_number or '' }}"></label>
+      {% endif %}
+      <label class="field wide">เหตุผล<textarea name="note" required></textarea></label>
+    </div>
+    <button class="btn" style="margin-top:10px" type="submit">บันทึกการแก้</button>
+  </form>
+</details>
+{% elif own_section and viewer == 'sc' and user.role in ['admin', 'sc'] %}
+<details class="panel">
+  <summary><b>แก้จำนวนคลัง</b> โดยไม่ขยับขั้นงาน</summary>
+  <form class="step-form" method="post" action="{{ url_for('ticket_action', ticket_id=ticket.id) }}" data-draft="ticket-{{ ticket.id }}-sc-correct-{{ ticket.step }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="action" value="correct">
+    <input type="hidden" name="role" value="SC">
+    <div class="form-grid">
+      <label class="field">ชื่อผู้บันทึก<input name="actor_name" required value="{{ user.display_name }}"></label>
+      <label class="field">ส่ง<input name="sent_qty" type="number" min="0" step="1" value="{{ ticket.sent_qty|int if ticket.sent_qty is not none else 0 }}"></label>
+      <label class="field">ถังเปล่าที่รับคืน (ถังสมบูรณ์)<input name="returned_qty" type="number" min="0" step="1" value="{{ '' if ticket.returned_qty is none else ticket.returned_qty|int }}"></label>
+      <label class="field">ตีคืนเต็มถัง<input name="reject_product_qty" type="number" min="0" step="1" value="{{ ticket.reject_product_qty|int if ticket.reject_product_qty else 0 }}"></label>
+      <label class="field">ถังเปล่าแตก<input name="reject_empty_qty" type="number" min="0" step="1" value="{{ ticket.reject_empty_qty|int if ticket.reject_empty_qty else 0 }}"></label>
+      <label class="field">หมายเหตุตีคืนเต็มถัง<input name="reject_product_note" value="{{ ticket.reject_product_note or '' }}" placeholder="ระบุถ้ามีตีคืนสินค้าเต็มถัง"></label>
+      <label class="field">หมายเหตุถังเปล่าแตก/สกปรก<input name="reject_empty_note" value="{{ ticket.reject_empty_note or '' }}" placeholder="ระบุถ้ามีถังแตกหรือสกปรก"></label>
+      <label class="field">ทะเบียน<input name="plate" value="{{ ticket.plate or '' }}"></label>
+      <label class="field wide">เหตุผล<textarea name="note" required></textarea></label>
+    </div>
+    <button class="btn" style="margin-top:10px" type="submit">บันทึกการแก้</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

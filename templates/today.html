@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block body_class %}insight-page today-page{% endblock %}
+{% block content %}
+{% set act = {1: 'ส่งต่อคลัง', 2: 'ส่งต่อคลัง', 3: 'ตรวจก่อนจ่าย', 4: 'บันทึกที่ลูกค้า', 5: 'ตรวจรับ', 6: 'รับถังคืน', 7: 'รับทราบปิดงาน'} %}
+<section class="today-hero">
+  <div class="today-title">
+    <h1>งานวันนี้</h1>
+    <p>{{ day|day }} · {{ role_label.get(user.role) }}{% if card_name %} · {{ card_name }}{% endif %}</p>
+  </div>
+  <form class="today-find" method="get" action="{{ url_for('today') }}" role="search">
+    {% if late_only %}<input type="hidden" name="late" value="1">{% endif %}
+    <label>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+      <input type="search" name="q" value="{{ seek }}" placeholder="ค้นลูกค้า สาขา ทะเบียน หรือเลขที่สั่ง" aria-label="ค้นในงานวันนี้" autocomplete="off">
+    </label>
+    {% if seek %}<a href="{{ url_for('today', late=1) if late_only else url_for('today') }}">ล้าง</a>{% endif %}
+    <button class="btn" type="submit">ค้นหา</button>
+  </form>
+</section>
+
+{% if user.role == 'customer' and not user.bp_code %}
+<section class="today-board">
+  <p class="today-empty">บัญชียังไม่ได้ผูกกับรหัสลูกค้า จึงยังไม่เห็นเที่ยวของบริษัท</p>
+</section>
+{% else %}
+<nav class="today-picks" aria-label="สรุปและตัวกรอง">
+  <span class="today-stat"><b>{{ stats.trips }}</b> เที่ยว</span>
+  <span class="today-stat"><b>{{ stats.drums|qty }}</b> ถัง</span>
+  <span class="today-stat{% if stats.late %} hot{% endif %}"><b>{{ stats.late }}</b> เลยวัน</span>
+  {% if user.role == 'customer' %}
+  <span class="today-stat"><b>{% if balance is none %}—{% else %}{{ balance|qty }}{% endif %}</b> คงที่ลูกค้า</span>
+  {% endif %}
+  <a href="{{ url_for('today', q=seek) if seek else url_for('today') }}"{% if not late_only %} class="on"{% endif %}>ทั้งหมด</a>
+  <a href="{{ url_for('today', late=1, q=seek) if seek else url_for('today', late=1) }}"{% if late_only %} class="on hot"{% elif stats.late %} class="hot"{% endif %}>เฉพาะเลยวัน</a>
+</nav>
+
+{% if not stats.trips %}
+<section class="today-board">
+  <p class="today-empty">{% if seek %}ไม่พบ «{{ seek }}» ในงานวันนี้{% elif late_only %}ไม่มีเที่ยวที่เลยวันส่ง{% else %}ไม่มีงานค้างในวันนี้{% endif %}</p>
+</section>
+{% endif %}
+
+{% for group in groups if group.total %}
+<section class="today-board tone-{{ group.tone }}" id="today-{{ loop.index }}">
+  <header>
+    <h2 title="{{ group.hint }}">{{ group.title }}</h2>
+    <span>{{ group.total }} เที่ยว · {{ group.drums|qty }} ถัง{% if group.late %} · เลยวัน {{ group.late }}{% endif %}</span>
+  </header>
+  {% if group.rows %}
+    {% for row in group.rows %}
+    {% set age = (day - row.delivery_date).days if row.delivery_date and row.delivery_date < day else 0 %}
+    <a class="today-card" href="{{ row_href(row) }}">
+      <span class="today-copy">
+        <strong>{{ row.customer_name or "ไม่ระบุลูกค้า" }}</strong>
+        <span>{{ row.ticket_no }} · {{ row.delivery_date|day }} {{ row.delivery_time or "" }} · {{ row.province or "ไม่ระบุจังหวัด" }}{% if row.admin_note and user.role != 'customer' %} · {{ row.admin_note }}{% endif %}{% if row.plate %} · {{ row.plate }}{% endif %}{% if row.item_name %} · {{ row.item_name }}{% endif %}</span>
+      </span>
+      <span class="today-meta">
+        <b>{{ row.sent_qty|qty }}<small>ถัง</small></b>
+        {% if age %}<i>เลย {{ age }} วัน</i>{% elif row.delivery_date == day %}<i class="due">วันนี้</i>{% endif %}
+        <em>{{ act.get(row.step, 'เปิดงาน') }}</em>
+      </span>
+    </a>
+    {% endfor %}
+    {% if group.total > group.rows|length %}
+    <p class="today-more">แสดง {{ group.rows|length }} จาก {{ group.total }} เที่ยว <a href="{{ url_for('field_board') }}">เปิดหน้างานเพื่อดูที่เหลือ</a></p>
+    {% endif %}
+  {% endif %}
+</section>
+{% endfor %}
+<p class="today-all"><a href="{{ url_for('field_board') }}">เปิดคิวหน้างานทั้งหมด</a></p>
+{% endif %}
+<script>
+var todayFind = document.querySelector(".today-find");
+if (todayFind) {
+  var todayQuery = todayFind.querySelector("input[name=q]");
+  var todayTimer;
+  if (todayQuery && todayQuery.value) {
+    var todayEnd = todayQuery.value.length;
+    todayQuery.focus();
+    if (todayQuery.setSelectionRange) todayQuery.setSelectionRange(todayEnd, todayEnd);
+  }
+  if (todayQuery) {
+    todayQuery.addEventListener("input", function () {
+      window.clearTimeout(todayTimer);
+      todayTimer = window.setTimeout(function () {
+        if (todayFind.requestSubmit) todayFind.requestSubmit();
+        else todayFind.submit();
+      }, 400);
+    });
+  }
+}
+</script>
+{% endblock %}

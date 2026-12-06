@@ -1,0 +1,98 @@
+<dialog id="purge-modal" class="reason-modal">
+  <form method="post" id="purge-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="confirm" value="yes">
+    <input type="hidden" name="back" id="purge-back" value="">
+    <div class="reason-body">
+      <h2>ลบรอบนี้ทั้งหมด</h2>
+      <p id="purge-lead"></p>
+      <p>ไฟล์ แถวในแผน และตั๋วทุกเที่ยวของรอบนี้จะหายจากแดชบอร์ด สต็อก และรายงาน รวมเที่ยวที่คลังหรือขนส่งกรอกไปแล้ว การลบนี้ย้อนกลับไม่ได้</p>
+      <label class="check"><input type="checkbox" id="purge-ack" name="ack" value="all"> ยืนยันว่าจะลบเที่ยวที่ทำไปแล้วด้วย</label>
+      <label class="field">พิมพ์เลขรอบ <b id="purge-code"></b> ให้ตรง
+        <input id="purge-phrase" name="phrase" autocomplete="off" inputmode="numeric" placeholder="เลขรอบ">
+      </label>
+      <p class="reason-error" id="purge-wait">ปุ่มลบจะกดได้หลัง 3 วินาที และเมื่อติ๊กยืนยันกับพิมพ์เลขรอบตรงกัน</p>
+    </div>
+    <div class="reason-actions">
+      <button class="btn ghost" id="purge-cancel" type="button">ยกเลิก</button>
+      <button class="btn danger" id="purge-submit" type="submit" disabled>ลบทั้งหมด</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function () {
+  var modal = document.getElementById("purge-modal");
+  var form = document.getElementById("purge-form");
+  var phrase = document.getElementById("purge-phrase");
+  var ack = document.getElementById("purge-ack");
+  var submit = document.getElementById("purge-submit");
+  var wait = document.getElementById("purge-wait");
+  var expected = "";
+  var armed = false;
+  var left = 3;
+  var timer = 0;
+
+  function hint() {
+    if (!armed) return "ปุ่มลบจะกดได้ในอีก " + left + " วินาที และเมื่อติ๊กยืนยันกับพิมพ์เลขรอบตรงกัน";
+    var typed = (phrase.value || "").trim() === expected;
+    if (!ack.checked && !typed) return "ติ๊กยืนยัน แล้วพิมพ์เลขรอบให้ตรงกัน";
+    if (!ack.checked) return "ติ๊กยืนยันว่าจะลบเที่ยวที่ทำไปแล้วด้วย";
+    return "พิมพ์เลขรอบ " + expected + " ให้ตรง";
+  }
+
+  function sync() {
+    var typed = (phrase.value || "").trim() === expected && expected !== "";
+    var ready = armed && typed && ack.checked;
+    submit.disabled = !ready;
+    wait.hidden = ready;
+    if (!ready) wait.textContent = hint();
+  }
+
+  document.querySelectorAll("[data-purge]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      expected = btn.getAttribute("data-id") || "";
+      form.action = btn.getAttribute("data-purge");
+      document.getElementById("purge-back").value = btn.getAttribute("data-back") || "";
+      document.getElementById("purge-code").textContent = expected;
+      var name = btn.getAttribute("data-name") || "";
+      var tickets = btn.getAttribute("data-tickets") || "0";
+      document.getElementById("purge-lead").textContent = "รอบ #" + expected + " · " + name + " · " + tickets + " เที่ยว";
+      phrase.value = "";
+      ack.checked = false;
+      armed = false;
+      left = 3;
+      submit.disabled = true;
+      wait.hidden = false;
+      sync();
+      clearTimeout(timer);
+      (function tick() {
+        timer = setTimeout(function () {
+          left -= 1;
+          if (left <= 0) {
+            armed = true;
+            sync();
+            return;
+          }
+          sync();
+          tick();
+        }, 1000);
+      })();
+      modal.showModal();
+      phrase.focus();
+    });
+  });
+
+  phrase.addEventListener("input", sync);
+  ack.addEventListener("change", sync);
+  document.getElementById("purge-cancel").addEventListener("click", function () {
+    clearTimeout(timer);
+    modal.close();
+  });
+  modal.addEventListener("close", function () {
+    clearTimeout(timer);
+  });
+  form.addEventListener("submit", function (event) {
+    if (submit.disabled) event.preventDefault();
+  });
+})();
+</script>

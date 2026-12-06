@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block body_class %}sheet-page{% endblock %}
+{% block content %}
+{% if not batch %}
+<section class="page-head">
+  <h1>ตาราง Excel</h1>
+  <p>ยังไม่มีไฟล์ ให้นำเข้าแผนส่งก่อน</p>
+</section>
+{% else %}
+<header class="sheet-bar">
+  <p class="sheet-file" title="{{ batch.original_name }}">{{ batch.original_name }}</p>
+  {% if batches|length > 1 %}
+  <form method="get">
+    {% if grid.name %}<input type="hidden" name="sheet" value="{{ grid.name }}">{% endif %}
+    <label>รอบ
+      <select name="batch" onchange="this.form.submit()">
+        {% for item in batches %}
+        <option value="{{ item.id }}" {% if item.id == batch.id %}selected{% endif %}>#{{ item.id }} {{ item.original_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </form>
+  {% endif %}
+  {% if grid.names|length > 1 %}
+  <form method="get">
+    <input type="hidden" name="batch" value="{{ batch.id }}">
+    <label>ชีต
+      <select name="sheet" onchange="this.form.submit()">
+        {% for name in grid.names %}
+        <option value="{{ name }}" {% if name == grid.name %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </form>
+  {% endif %}
+  <p class="sheet-status {% if check.issues %}is-bad{% else %}is-ok{% endif %}">
+    {% if check.issues %}ไม่ตรง {{ check.issues|length }}{% else %}ตรง{% endif %}
+    <span>รับ {{ check.lines }} · ถัง {{ check.drums }} · {{ check.file_qty|qty }} ใบ</span>
+  </p>
+  <label class="sheet-find">
+    <input type="search" aria-label="ค้นหาลูกค้า เลขที่สั่ง หรือเลขตั๋ว" placeholder="ลูกค้า เลขที่สั่ง หรือเลขตั๋ว" autocomplete="off">
+  </label>
+  <ul class="sheet-key">
+    <li><button type="button" data-mark="recirc" aria-pressed="false"><i class="recirc"></i>ถังหมุนเวียน</button></li>
+    <li><button type="button" data-mark="other" aria-pressed="false"><i class="other"></i>สินค้าอื่น</button></li>
+    <li><button type="button" data-mark="bad" aria-pressed="false"><i class="bad"></i>ไม่ตรง</button></li>
+    <li><button type="button" data-mark="warn" aria-pressed="false"><i class="warn"></i>แก้ในตั๋ว</button></li>
+  </ul>
+  <p class="sheet-pos" aria-live="polite"></p>
+  <nav class="sheet-links">
+    <a href="{{ url_for('data_table', batch=batch.id) }}">รายการที่รับ</a>
+    <a href="{{ url_for('upload_file', batch_id=batch.id) }}">ดาวน์โหลด</a>
+    {% if show_hidden %}
+    <a href="{{ url_for('excel_sheet', batch=batch.id, sheet=grid.name) }}">ซ่อนแถวที่ซ่อน</a>
+    {% else %}
+    <a href="{{ url_for('excel_sheet', batch=batch.id, sheet=grid.name, hidden=1) }}">แถวที่ซ่อน</a>
+    {% endif %}
+  </nav>
+</header>
+{% if check.issues or (audit and audit.suspicious) %}
+<details class="sheet-issues">
+  <summary>จุดที่ต้องดู</summary>
+  <ul>
+    {% for issue in check.issues %}
+      {% set bits = issue.split(' ') %}
+      <li>{% if bits|length > 1 and bits[0] == 'แถว' and bits[1].isdigit() %}<button type="button" class="sheet-jump" data-row="{{ bits[1] }}">{{ issue }}</button>{% else %}{{ issue }}{% endif %}</li>
+    {% endfor %}
+    {% if audit %}{% for item in audit.suspicious %}
+      {% set bits = item.split(' ') %}
+      <li>{% if bits|length > 1 and bits[0] == 'แถว' and bits[1].isdigit() %}<button type="button" class="sheet-jump" data-row="{{ bits[1] }}">{{ item }}</button>{% else %}{{ item }}{% endif %}</li>
+    {% endfor %}{% endif %}
+  </ul>
+</details>
+{% endif %}
+<div class="xlsx-wrap">
+  <table class="xlsx">
+    <colgroup>
+      <col style="width:36px">
+      <col style="width:280px">
+      {% for width in grid.widths %}<col style="width:{{ width }}px">{% endfor %}
+    </colgroup>
+    <thead>
+      <tr>
+        <th class="rowno"></th>
+        <th class="chk">เช็ค</th>
+        {% for letter in grid.letters %}<th>{{ letter }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% set ns = namespace(frozen=false) %}
+      {% for row in grid.rows %}
+        {% if show_hidden or not row.hidden %}
+        {% set freeze = row.mark == 'head' and not ns.frozen %}
+        {% if freeze %}{% set ns.frozen = true %}{% endif %}
+        <tr class="{{ row.mark }}{% if freeze %} sheet-head{% endif %}" id="r{{ row.number }}">
+          <td class="rowno">{{ row.number }}</td>
+          <td class="chk" title="{{ row.note }}">{% if row.mark in ['recirc', 'bad', 'warn', 'other'] %}{% if row.href %}<a href="{{ row.href }}">{{ row.note }}</a>{% else %}{{ row.note }}{% endif %}{% endif %}</td>
+          {% for cell in row.cells %}
+            {% if not cell.skip %}
+              <td class="{{ cell.cls }}" style="{{ cell.style }}" {% if cell.rowspan > 1 %}rowspan="{{ cell.rowspan }}"{% endif %} {% if cell.colspan > 1 %}colspan="{{ cell.colspan }}"{% endif %}>{{ cell.text }}</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+        {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}
