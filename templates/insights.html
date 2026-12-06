@@ -42,12 +42,12 @@
     </div>
   </header>
   {% for row in mismatches %}
-  <div class="ig-item" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-    <a href="{{ url_for('ticket_detail', ticket_id=row.ticket_id) }}" style="flex:1;min-width:0;text-decoration:none;color:inherit">
-      <span style="display:block;font-weight:700">{{ row.ticket.ticket_no if row.ticket else row.ticket_id }} · {{ {'plate': 'ทะเบียน', 'quantity': 'จำนวน', 'do_number': 'เลข DO'}.get(row.field_name, row.field_name) }}</span>
-      <small style="color:var(--muted)">อ่านได้ {{ row.read_value or '—' }} · ในตั๋ว {{ row.ticket_value or '—' }}</small>
+  <div class="ig-item ig-mismatch">
+    <a class="ig-mismatch-link" href="{{ url_for('ticket_detail', ticket_id=row.ticket_id) }}">
+      <b>{{ row.ticket.ticket_no if row.ticket else row.ticket_id }} · {{ {'plate': 'ทะเบียน', 'quantity': 'จำนวน', 'do_number': 'เลข DO'}.get(row.field_name, row.field_name) }}</b>
+      <small>อ่านได้ {{ row.read_value or '—' }} · ในตั๋ว {{ row.ticket_value or '—' }}</small>
     </a>
-    <form method="post" action="{{ url_for('mismatch_clear', mismatch_id=row.id) }}" style="margin:0;flex-shrink:0">
+    <form class="ig-mismatch-form" method="post" action="{{ url_for('mismatch_clear', mismatch_id=row.id) }}">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="next" value="{{ request.full_path }}">
       <button class="btn slim ghost" type="submit">ตรวจแล้ว</button>

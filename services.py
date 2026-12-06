@@ -1,10 +1,9 @@
 """Import, stock-card math, and the issue finder.
 
 Balance at a customer:
-    opening + sent − empty drums returned − full drums rejected
+    opening + sent − empty drums returned − full drums rejected − damaged empty drums
 
-Empty drums that are broken or dirty are included in the returned count.
-They are not subtracted a second time.
+Empty drums that are broken or dirty are tracked separately from good returned drums.
 """
 
 from __future__ import annotations
@@ -266,8 +265,6 @@ def outside_lines_query(db, batch_id="", why=""):
             or_(DeliveryLine.item_name.is_(None), ~DeliveryLine.item_name.like("%520069%")),
             or_(DeliveryLine.item_name.is_(None), ~DeliveryLine.item_name.like("%ทดแทน%")),
         )
-        if (DeliveryLine.customer_name.like(like)) is not None:
-            pass
     return query.order_by(DeliveryLine.delivery_date.desc(), DeliveryLine.id.desc())
 
 
@@ -1181,9 +1178,11 @@ def filtered_tickets(db, filters):
     return query.order_by(Ticket.delivery_date.desc(), Ticket.id.desc())
 
 
-def build_analytics(db, filters):
-    tickets = filtered_tickets(db, filters).all()
-    openings = opening_map(db)
+def build_analytics(db, filters, tickets=None, openings=None):
+    if tickets is None:
+        tickets = filtered_tickets(db, filters).all()
+    if openings is None:
+        openings = opening_map(db)
     sent = sum((D(t.sent_qty, Decimal("0")) for t in tickets), Decimal("0"))
     returned = sum((D(t.returned_qty, Decimal("0")) for t in tickets if t.returned_qty is not None), Decimal("0"))
     full_reject = sum((D(t.reject_product_qty, Decimal("0")) for t in tickets), Decimal("0"))
@@ -1379,9 +1378,11 @@ def build_analytics(db, filters):
     }
 
 
-def build_insights(db, filters):
-    tickets = filtered_tickets(db, filters).all()
-    openings = opening_map(db)
+def build_insights(db, filters, tickets=None, openings=None):
+    if tickets is None:
+        tickets = filtered_tickets(db, filters).all()
+    if openings is None:
+        openings = opening_map(db)
     latest = db.query(UploadBatch).filter_by(is_latest=True).first()
     latest_keys = set()
     if latest:
@@ -3415,18 +3416,6 @@ def balance_before(db, bp_code, as_of):
     openings = opening_map(db)
     prior = [row for row in openings.get(bp_code, []) if row.as_of_date < as_of]
     if not prior:
-        completed = (
-            db.query(Ticket)
-            .filter(Ticket.bp_code == bp_code, Ticket.delivery_date < as_of, Ticket.returned_qty.isnot(None))
-            .count()
-        )
-        pending = (
-            db.query(Ticket)
-            .filter(Ticket.bp_code == bp_code, Ticket.delivery_date < as_of, Ticket.returned_qty.is_(None))
-            .count()
-        )
-        if completed or pending:
-            return None
         return None
     start = prior[-1]
     running = D(start.qty, Decimal("0"))
@@ -3437,6 +3426,8 @@ def balance_before(db, bp_code, as_of):
         .all()
     )
     for ticket in tickets:
+        if trip_is_before_opening(start, ticket.delivery_date):
+            continue
         left = drums_left(ticket)
         if left is None:
             return None
@@ -4063,6 +4054,7 @@ def apply_field_action(db, ticket, form):
             ticket.status = "exception"
             ticket.step = 2
             ticket.updated_at = now()
+            sync_ticket_mismatches(db, ticket)
             db.add(_event(ticket, "reject", role_name, actor, note, from_step=before_step, to_step=ticket.step, started_at=started_at))
             return None
         ticket.step = 4
@@ -4095,6 +4087,7 @@ def apply_field_action(db, ticket, form):
             ticket.status = "exception"
             ticket.step = 4
             ticket.updated_at = now()
+            sync_ticket_mismatches(db, ticket)
             db.add(_event(ticket, "reject", role_name, actor, note or "บันทึกจากหน้างาน", from_step=before_step, to_step=ticket.step, started_at=started_at))
             return None
         _mark_closed(db, ticket, actor, role_name, from_step=before_step, started_at=started_at)
@@ -4322,16 +4315,21 @@ def save_time_rules(db, form):
 
 def time_rule_view(db):
     settings = {(row.step, row.band): row for row in db.query(SlaSetting).all()}
+    defaults = {(step, band): (hours, minutes) for step, band, hours, minutes in SLA_DEFAULTS}
     steps = []
     for step, _label, role in TRACKED_STEPS:
+        near_row = settings.get((step, "near"))
+        far_row = settings.get((step, "far"))
+        nh, nm = defaults.get((step, "near"), (6, 0))
+        fh, fm = defaults.get((step, "far"), (12, 0))
         steps.append({
             "step": step,
             "label": TRACKED_STEP_LABEL[step],
             "role": role,
-            "near_hours": settings[(step, "near")].overdue_hours,
-            "far_hours": settings[(step, "far")].overdue_hours,
-            "near_batch": settings[(step, "near")].batch_minutes,
-            "far_batch": settings[(step, "far")].batch_minutes,
+            "near_hours": near_row.overdue_hours if near_row else nh,
+            "far_hours": far_row.overdue_hours if far_row else fh,
+            "near_batch": near_row.batch_minutes if near_row else nm,
+            "far_batch": far_row.batch_minutes if far_row else fm,
         })
     provinces = db.query(RouteBand).order_by(RouteBand.province).all()
     return {"steps": steps, "provinces": provinces}
@@ -4339,10 +4337,11 @@ def time_rule_view(db):
 
 def ensure_time_rules(db):
     changed = False
-    if db.query(SlaSetting).count() == 0:
-        for step, band, hours, minutes in SLA_DEFAULTS:
+    existing_sla = {(row.step, row.band) for row in db.query(SlaSetting.step, SlaSetting.band).all()}
+    for step, band, hours, minutes in SLA_DEFAULTS:
+        if (step, band) not in existing_sla:
             db.add(SlaSetting(step=step, band=band, overdue_hours=hours, batch_minutes=minutes))
-        changed = True
+            changed = True
     known = {row.province for row in db.query(RouteBand).all()}
     provinces = [row[0] for row in db.query(Ticket.province).distinct().all() if row[0]]
     for name in provinces:

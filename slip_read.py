@@ -59,7 +59,8 @@ def _read_plate_unlocked(path):
                 text = source
                 warnings.append(str(exc) or "อ่านภาพไม่ได้")
         plate = _extract_plate(source) or _extract_plate(text)
-        band = _ink_band(Image.open(prepared))
+        with Image.open(prepared) as prep_img:
+            band = _ink_band(prep_img)
         try:
             letters = _thai_letters(band)
         except Exception:
@@ -280,7 +281,8 @@ def _blank():
 
 
 def _prepare(path):
-    image = Image.open(path).convert("RGB")
+    with Image.open(path) as raw_img:
+        image = raw_img.convert("RGB")
     image = ImageOps.autocontrast(image)
     if image.width < 1600:
         scale = 1700 / image.width
@@ -415,14 +417,14 @@ def _refine_plate(path, words, page_plate):
         word = _below(_label(words, lambda text: "VEHICLE" in text), words)
     if word is None:
         return _plate_digits(page_plate) or page_plate
-    image = Image.open(path)
-    box = (
-        max(0, int(word["x"]) - 10),
-        max(0, int(word["y"]) - 8),
-        min(image.width, int(word["x"] + word["w"]) + 10),
-        min(image.height, int(word["y"] + word["h"]) + 8),
-    )
-    crop = image.crop(box).convert("RGB")
+    with Image.open(path) as image:
+        box = (
+            max(0, int(word["x"]) - 10),
+            max(0, int(word["y"]) - 8),
+            min(image.width, int(word["x"] + word["w"]) + 10),
+            min(image.height, int(word["y"] + word["h"]) + 8),
+        )
+        crop = image.crop(box).convert("RGB")
     crop = crop.resize((crop.width * 4, crop.height * 4), Image.Resampling.LANCZOS)
     handle, name = tempfile.mkstemp(prefix="plate-", suffix=".png")
     os.close(handle)
@@ -549,7 +551,7 @@ def _chunks(columns, start, end, parts):
     for index in range(1, parts):
         center = int(start + width * index)
         window = range(max(start + 4, center - int(width * 0.35)), min(end - 4, center + int(width * 0.35)))
-        cuts.append(min(window, key=lambda point: columns[point]))
+        cuts.append(min(window, key=lambda point: columns[point]) if window else center)
     cuts.append(end)
     return list(zip(cuts, cuts[1:]))
 

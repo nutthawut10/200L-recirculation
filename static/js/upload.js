@@ -10,20 +10,37 @@
   var label = document.getElementById("upload-label");
   var submit = document.getElementById("upload-submit");
   var fileInput = form.querySelector('input[type="file"]');
+  if (!box || !bar || !track || !label || !submit || !fileInput) return;
+
   var percent = 0;
   var clock = 0;
   var started = 0;
+  var busy = false;
+  var activeXhr = null;
 
   form.addEventListener("submit", function (event) {
-    if (!fileInput || !fileInput.files || !fileInput.files[0]) return;
+    if (!fileInput.files || !fileInput.files[0]) return;
     event.preventDefault();
+    if (busy) return;
+
     var file = fileInput.files[0];
+    if (!/\.xlsx$/i.test(file.name || "")) {
+      fail("รองรับเฉพาะไฟล์ .xlsx เท่านั้น");
+      return;
+    }
+    if (file.size > 40 * 1024 * 1024) {
+      fail("ไฟล์ใหญ่เกิน 40 MB");
+      return;
+    }
+
     var body = new FormData(form);
     body.append("progress", "1");
     var xhr = new XMLHttpRequest();
+    activeXhr = xhr;
     var cursor = 0;
     percent = 0;
     begin(file.name);
+
     xhr.open("POST", form.action);
     xhr.setRequestHeader("Accept", "application/x-ndjson");
     xhr.upload.onprogress = function (progress) {
@@ -37,50 +54,63 @@
       mark("send");
     };
     xhr.onprogress = function () {
-      consume(xhr.responseText);
+      consume(xhr.responseText, false);
     };
     xhr.onload = function () {
+      activeXhr = null;
       consume(xhr.responseText, true);
       if (box.classList.contains("is-error") || box.dataset.done === "1") return;
       if (xhr.status === 413) {
         fail("ไฟล์ใหญ่เกิน 40 MB");
-        return;
-      }
-      if (xhr.status >= 200 && xhr.status < 300) {
+      } else if (xhr.status === 403) {
+        fail("เซสชันหมดอายุ กรุณารีเฟรชหน้าแล้วลองใหม่");
+      } else if (xhr.status === 400) {
+        fail("ไฟล์ไม่ถูกต้อง กรุณาตรวจสอบไฟล์ .xlsx");
+      } else if (xhr.status >= 500) {
+        fail("เซิร์ฟเวอร์ขัดข้องระหว่างนำเข้า ลองใหม่อีกครั้ง");
+      } else if (xhr.status >= 200 && xhr.status < 300) {
         fail("เซิร์ฟเวอร์ตอบกลับไม่ครบ");
       } else {
         fail("นำเข้าไม่สำเร็จ");
       }
     };
     xhr.onerror = function () {
-      fail("ส่งไฟล์ไม่สำเร็จ");
+      activeXhr = null;
+      fail("ส่งไฟล์ไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อ");
+    };
+    xhr.onabort = function () {
+      activeXhr = null;
+      fail("ยกเลิกการส่งไฟล์แล้ว");
     };
     xhr.send(body);
 
     function consume(text, flush) {
+      if (!text || box.dataset.done === "1" || box.classList.contains("is-error")) return;
       var chunk = text.slice(cursor);
       var end = flush ? chunk.length : chunk.lastIndexOf("\n");
       if (end < 0) return;
       var lines = chunk.slice(0, end).split("\n");
       cursor += end + (flush ? 0 : 1);
       lines.forEach(function (line) {
-        if (!line.trim()) return;
-        var event;
+        if (!line.trim() || box.dataset.done === "1" || box.classList.contains("is-error")) return;
+        var ev;
         try {
-          event = JSON.parse(line);
-        } catch (error) {
+          ev = JSON.parse(line);
+        } catch (_e) {
           return;
         }
-        apply(event);
+        apply(ev);
       });
     }
   });
 
   function begin(filename) {
+    busy = true;
+    form.setAttribute("aria-busy", "true");
     box.hidden = false;
     box.classList.remove("is-error");
     box.dataset.done = "";
-    nameNode.textContent = filename;
+    if (nameNode) nameNode.textContent = filename;
     setPercent(0);
     setLabel("กำลังส่งไฟล์");
     mark("send");
@@ -106,9 +136,14 @@
       setLabel("บันทึกแล้ว " + Number(event.rows || 0).toLocaleString("th-TH") + " แถว · ถัง " + Number(event.drums || 0).toLocaleString("th-TH") + " เที่ยว");
       mark("done");
       box.dataset.done = "1";
+      form.removeAttribute("aria-busy");
       clearInterval(clock);
       if (event.redirect) {
         window.setTimeout(function () { window.location.href = event.redirect; }, 450);
+      } else {
+        busy = false;
+        submit.disabled = false;
+        fileInput.disabled = false;
       }
       return;
     }
@@ -128,8 +163,8 @@
     }
     var span = { rows: [55, 78], tickets: [78, 94], store: [94, 97], commit: [97, 99] }[event.step];
     if (!span) return null;
-    var frac = event.total ? Number(event.done) / Number(event.total) : 0;
-    return span[0] + (span[1] - span[0]) * Math.max(0, Math.min(1, frac));
+    var stepFrac = event.total ? Number(event.done) / Number(event.total) : 0;
+    return span[0] + (span[1] - span[0]) * Math.max(0, Math.min(1, stepFrac));
   }
 
   function detail(event) {
@@ -155,7 +190,7 @@
   function setPercent(value) {
     percent = Math.max(percent, Math.min(100, value));
     var shown = Math.round(percent);
-    pctNode.textContent = shown + "%";
+    if (pctNode) pctNode.textContent = shown + "%";
     bar.style.width = shown + "%";
     track.setAttribute("aria-valuenow", String(shown));
   }
@@ -166,6 +201,8 @@
   }
 
   function fail(message) {
+    busy = false;
+    form.removeAttribute("aria-busy");
     box.hidden = false;
     box.classList.add("is-error");
     clearInterval(clock);
@@ -180,4 +217,12 @@
     if (value < 1048576) return Math.round(value / 1024) + " KB";
     return (value / 1048576).toFixed(1) + " MB";
   }
+
+  window.addEventListener("pagehide", function () {
+    clearInterval(clock);
+    if (activeXhr) {
+      try { activeXhr.abort(); } catch (_e) {}
+      activeXhr = null;
+    }
+  });
 })();

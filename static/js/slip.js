@@ -4,55 +4,130 @@
   var status = document.getElementById("slip-status");
   var read = document.getElementById("slip-read");
   if (!box || !fileInput || !read) return;
+
   var plateMode = box.dataset.mode === "plate";
+  var activeReqId = 0;
+  var activeController = null;
+  var retryTimer = null;
+  var finishTimer = null;
+
+  function setStatus(text, isError) {
+    if (!status) return;
+    status.textContent = text || "";
+    status.classList.toggle("is-bad", Boolean(isError));
+  }
+
+  function setBusy(busy) {
+    box.classList.toggle("is-loading", busy);
+    box.setAttribute("aria-busy", busy ? "true" : "false");
+  }
 
   fileInput.addEventListener("change", function () {
     var file = fileInput.files && fileInput.files[0];
+    fileInput.value = "";
     if (!file) return;
     if (file.size > 12 * 1024 * 1024) {
-      status.textContent = "ภาพต้องไม่เกิน 12 MB";
-      fileInput.value = "";
+      setStatus("ภาพต้องไม่เกิน 12 MB", true);
       return;
     }
-    sendSlip(file, false);
+    cancelPending();
+    activeReqId += 1;
+    sendSlip(file, false, activeReqId);
   });
 
-  function sendSlip(file, again) {
+  function cancelPending() {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (finishTimer) {
+      clearTimeout(finishTimer);
+      finishTimer = null;
+    }
+    if (activeController) {
+      try { activeController.abort(); } catch (_e) {}
+      activeController = null;
+    }
+  }
+
+  function sendSlip(file, again, reqId) {
+    var url = box.dataset.url;
+    var csrfNode = document.getElementById("slip-csrf");
+    if (!url || !csrfNode || !csrfNode.value) {
+      setStatus("ข้อมูลหน้าเว็บไม่ครบ กรุณารีเฟรชแล้วลองใหม่", true);
+      return;
+    }
     var body = new FormData();
-    body.append("csrf", document.getElementById("slip-csrf").value);
+    body.append("csrf", csrfNode.value);
     body.append(plateMode ? "plate" : "slip", file, file.name || (plateMode ? "plate.jpg" : "slip.jpg"));
-    status.textContent = again ? (plateMode ? "กำลังอ่านทะเบียนอีกครั้ง" : "กำลังอ่านใบส่งอีกครั้ง") : "";
+    setStatus(again ? (plateMode ? "กำลังอ่านทะเบียนอีกครั้ง" : "กำลังอ่านใบส่งอีกครั้ง") : "", false);
     read.hidden = true;
+    setBusy(true);
     startProgress(again);
+
     var controller = new AbortController();
+    activeController = controller;
     var timer = setTimeout(function () { controller.abort(); }, 50000);
-    fetch(box.dataset.url, {
+
+    fetch(url, {
       method: "POST",
       body: body,
       headers: { Accept: "application/json" },
       signal: controller.signal
     })
       .then(function (response) {
-        return response.json().then(function (payload) {
-          if (!response.ok) throw new Error(payload.message || (plateMode ? "อ่านทะเบียนไม่ได้" : "อ่านใบไม่ได้"));
+        return response.text().then(function (raw) {
+          var payload = null;
+          if (raw) {
+            try { payload = JSON.parse(raw); } catch (_e) { payload = null; }
+          }
+          if (!response.ok) {
+            var msg = payload && payload.message;
+            if (!msg) {
+              if (response.status === 413) msg = "ภาพใหญ่เกินไป กรุณาย่อขนาดหรือถ่ายใหม่";
+              else if (response.status === 403) msg = "เซสชันหมดอายุ กรุณารีเฟรชหน้าแล้วลองใหม่";
+              else if (response.status >= 500) msg = "เซิร์ฟเวอร์ขัดข้องชั่วคราว ลองใหม่อีกครั้ง";
+              else msg = plateMode ? "อ่านทะเบียนไม่ได้" : "อ่านใบไม่ได้";
+            }
+            var err = new Error(msg);
+            err.httpStatus = response.status;
+            throw err;
+          }
+          if (!payload || typeof payload !== "object") {
+            throw new Error(plateMode ? "รูปแบบข้อมูลทะเบียนไม่ถูกต้อง" : "รูปแบบข้อมูลใบส่งไม่ถูกต้อง");
+          }
           return payload;
         });
       })
       .then(function (payload) {
         clearTimeout(timer);
-        finishProgress();
+        if (reqId !== activeReqId) return;
+        activeController = null;
+        setBusy(false);
+        finishProgress(reqId);
         show(payload);
       })
       .catch(function (error) {
         clearTimeout(timer);
+        if (reqId !== activeReqId) return;
+        activeController = null;
         stopProgress();
-        var dropped = !error || error.name === "TypeError" || error.name === "AbortError" || /fetch|network|abort/i.test(error.message || "");
+        var dropped = !error || (!error.httpStatus && (error.name === "TypeError" || error.name === "AbortError" || /fetch|network|abort/i.test(error.message || "")));
         if (!again && dropped) {
-          status.textContent = "การเชื่อมต่อขาด กำลังลองใหม่";
-          setTimeout(function () { sendSlip(file, true); }, 2000);
+          setStatus("การเชื่อมต่อขาด กำลังลองใหม่", false);
+          retryTimer = setTimeout(function () {
+            retryTimer = null;
+            if (reqId === activeReqId) sendSlip(file, true, reqId);
+          }, 2000);
           return;
         }
-        status.textContent = dropped ? (plateMode ? "อ่านทะเบียนไม่สำเร็จ ลองเลือกภาพอีกครั้ง" : "อ่านใบไม่สำเร็จ ลองเลือกภาพอีกครั้ง") : (error.message || (plateMode ? "อ่านทะเบียนไม่ได้" : "อ่านใบไม่ได้"));
+        setBusy(false);
+        setStatus(
+          dropped
+            ? (plateMode ? "อ่านทะเบียนไม่สำเร็จ ลองเลือกภาพอีกครั้ง" : "อ่านใบไม่สำเร็จ ลองเลือกภาพอีกครั้ง")
+            : (error.message || (plateMode ? "อ่านทะเบียนไม่ได้" : "อ่านใบไม่ได้")),
+          true
+        );
       });
   }
 
@@ -61,7 +136,7 @@
     var ready = document.getElementById("slip-ready");
     if (ready) ready.hidden = true;
     var fields = payload.fields || {};
-    status.textContent = plateMode ? "อ่านทะเบียนแล้ว ตรวจตัวอักษรไทยแล้วกดใส่ในฟอร์ม" : "อ่านแล้ว ตรวจค่าด้านล่างแล้วกดใส่ในฟอร์ม";
+    setStatus(plateMode ? "อ่านทะเบียนแล้ว ตรวจตัวอักษรไทยแล้วกดใส่ในฟอร์ม" : "อ่านแล้ว ตรวจค่าด้านล่างแล้วกดใส่ในฟอร์ม", false);
     var html = "";
     if (payload.photo) {
       html += '<button type="button" class="slip-thumb-btn" data-photo="' + escapeText(payload.photo) + '"><img class="slip-thumb" src="' + escapeText(payload.photo) + '" alt="' + (plateMode ? "ป้ายทะเบียน" : "ใบส่งสินค้า") + '"></button>';
@@ -92,9 +167,17 @@
     html += '<button type="button" class="btn" id="slip-apply">ใส่ในฟอร์ม</button>';
     read.innerHTML = html;
     read.hidden = false;
+
     var plateInput = document.getElementById("slip-plate");
-    if (plateInput && !/[ก-๙]/.test(plateInput.value)) plateInput.classList.add("needs-fix");
-    document.getElementById("slip-apply").addEventListener("click", apply);
+    if (plateInput) {
+      if (!/[ก-๙]/.test(plateInput.value)) plateInput.classList.add("needs-fix");
+      plateInput.addEventListener("input", function () {
+        plateInput.classList.toggle("needs-fix", Boolean(plateInput.value.trim()) && !/[ก-๙]/.test(plateInput.value));
+      });
+    }
+    var applyBtn = document.getElementById("slip-apply");
+    if (applyBtn) applyBtn.addEventListener("click", apply);
+
     if (!plateMode && fields.do_number) writeField("do_number", String(fields.do_number));
     if (fields.plate && /[ก-๙]/.test(String(fields.plate))) writeField("plate", String(fields.plate));
     if (!plateMode && fields.quantity !== null && fields.quantity !== undefined && String(fields.quantity) !== "") {
@@ -111,6 +194,10 @@
 
   function startProgress(again) {
     if (!progress) return;
+    if (finishTimer) {
+      clearTimeout(finishTimer);
+      finishTimer = null;
+    }
     progress.hidden = false;
     progressValue = again ? 12 : 6;
     paintProgress(again ? (plateMode ? "กำลังอ่านทะเบียนอีกครั้ง" : "กำลังอ่านใบส่งอีกครั้ง") : "รับภาพแล้ว");
@@ -138,17 +225,20 @@
     if (track) track.setAttribute("aria-valuenow", String(shown));
   }
 
-  function finishProgress() {
+  function finishProgress(reqId) {
     clearInterval(progressTimer);
+    progressTimer = null;
     progressValue = 100;
     paintProgress("อ่านเสร็จ");
-    setTimeout(function () {
-      if (progress) progress.hidden = true;
+    finishTimer = setTimeout(function () {
+      finishTimer = null;
+      if (progress && reqId === activeReqId) progress.hidden = true;
     }, 500);
   }
 
   function stopProgress() {
     clearInterval(progressTimer);
+    progressTimer = null;
     if (progress) progress.hidden = true;
   }
 
@@ -156,33 +246,33 @@
   var modalImg = document.getElementById("photo-modal-img");
   var modalClose = document.getElementById("photo-modal-close");
   if (modal && modalClose) {
-    modalClose.addEventListener("click", function () { modal.close(); });
+    modalClose.addEventListener("click", function () {
+      if (modal.open) modal.close();
+    });
     modal.addEventListener("click", function (event) {
-      if (event.target === modal) modal.close();
+      if (event.target === modal && modal.open) modal.close();
     });
   }
   document.addEventListener("click", function (event) {
-    var trigger = event.target.closest("[data-photo], a.js-photo");
+    var trigger = event.target.closest ? event.target.closest("[data-photo], a.js-photo") : null;
     if (!trigger || !modal || !modalImg) return;
     var src = trigger.getAttribute("data-photo") || trigger.getAttribute("href");
     if (!src) return;
     event.preventDefault();
     modalImg.src = src;
-    modal.showModal();
+    if (modal.showModal && !modal.open) modal.showModal();
   });
 
   function apply() {
-    var doValue = valueOf("slip-do");
+    var doValue = plateMode ? "" : valueOf("slip-do");
     var plateValue = valueOf("slip-plate");
-    var qtyValue = valueOf("slip-qty");
-    if (plateMode) doValue = "";
-    if (plateMode) qtyValue = "";
+    var qtyValue = plateMode ? "" : valueOf("slip-qty");
     if (!doValue && !plateValue && !qtyValue) {
-      status.textContent = "ยังไม่มีค่าให้ใส่ในฟอร์ม";
+      setStatus("ยังไม่มีค่าให้ใส่ในฟอร์ม", true);
       return;
     }
     if (plateValue && !/[ก-๙]/.test(plateValue)) {
-      status.textContent = "พิมพ์ตัวอักษรไทยหน้าทะเบียนให้ครบก่อน";
+      setStatus("พิมพ์ตัวอักษรไทยหน้าทะเบียนให้ครบก่อน", true);
       var plateInput = document.getElementById("slip-plate");
       if (plateInput) plateInput.focus();
       return;
@@ -190,12 +280,12 @@
     if (doValue) writeField("do_number", doValue);
     if (plateValue) writeField("plate", plateValue);
     if (qtyValue) writeField("sent_qty", qtyValue);
-    status.textContent = "ใส่ในฟอร์มแล้ว ตรวจอีกครั้งก่อนกดยืนยันยอด";
+    setStatus("ใส่ในฟอร์มแล้ว ตรวจอีกครั้งก่อนกดยืนยันยอด", false);
   }
 
   function editRow(id, label, value, placeholder) {
     var shown = value === null || value === undefined ? "" : String(value);
-    return '<label>' + escapeText(label) +
+    return "<label>" + escapeText(label) +
       '<input id="' + id + '" form="slip-picker" value="' + escapeText(shown) + '" placeholder="' + escapeText(placeholder) + '" autocomplete="off"></label>';
   }
 
@@ -214,7 +304,7 @@
     if (name === "sent_qty") {
       var shown = document.getElementById("sent-read");
       var number = Number(value);
-      if (shown) shown.textContent = isNaN(number) ? value : number.toLocaleString("th-TH");
+      if (shown) shown.textContent = Number.isFinite(number) ? number.toLocaleString("th-TH") : value;
     }
   }
 
@@ -237,4 +327,9 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
   }
+
+  window.addEventListener("pagehide", function () {
+    cancelPending();
+    stopProgress();
+  });
 })();

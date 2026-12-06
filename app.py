@@ -51,9 +51,10 @@ from flask import url_for
 
 from werkzeug.exceptions import HTTPException
 
+from sqlalchemy import case
 from sqlalchemy import func
-
 from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
 
 from werkzeug.exceptions import RequestEntityTooLarge
 
@@ -91,6 +92,8 @@ from auth import ticket_action_error
 
 from auth import ticket_viewer
 
+from config import COOKIE_SECURE
+from config import FLASK_DEBUG
 from config import SECRET_KEY
 
 from db import Session
@@ -171,6 +174,7 @@ from services import opening_map
 
 from services import adopt_named_branches
 from services import branches_for
+from services import branch_key
 from services import branch_of
 from services import ensure_branch
 from services import ticket_step_spans
@@ -287,6 +291,7 @@ def create_app():
     app.config['SESSION_COOKIE_NAME'] = 'drum200l_session'
     app.config['SESSION_COOKIE_HTTPONLY'] = True
     app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+    app.config['SESSION_COOKIE_SECURE'] = COOKIE_SECURE
     app.config['SCHEMA_ADDED'] = ensure_schema()
     ensure_guide_images()
     starter = Session()
@@ -321,8 +326,9 @@ def create_app():
         if user:
             if user.active:
                 g.user = user
-                session['user_id'] = user.id
-                session.permanent = True
+                if session.get('user_id') != user.id:
+                    session['user_id'] = user.id
+                session.permanent = bool(session.get('remember', True))
                 return None
         (session.pop)('user_id', None)
         g.drop_login = True
@@ -346,17 +352,26 @@ def create_app():
     def keep_login(response):
         if (request.endpoint == 'static'):
             return response
+        is_secure = COOKIE_SECURE or request.is_secure
         if getattr(g, 'drop_login', False):
             response.delete_cookie('drum200l', path='/', samesite='Lax')
             return response
         user = getattr(g, 'user', None)
         if (user is not None):
             if session.get('remember', True):
-                response.set_cookie('drum200l', (_remember_serializer()).dumps(user.id), max_age=2592000, httponly=True, samesite='Lax', path='/')
+                response.set_cookie('drum200l', (_remember_serializer()).dumps(user.id), max_age=2592000, httponly=True, secure=is_secure, samesite='Lax', path='/')
             else:
                 response.delete_cookie('drum200l', path='/', samesite='Lax')
         return response
     keep_login = (app.after_request)(keep_login)
+
+    def security_headers(response):
+        response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+        response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+        response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+        response.headers.setdefault('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()')
+        return response
+    security_headers = (app.after_request)(security_headers)
     def close_db(exc):
         db = (g.pop)('db', None)
         if (db is None):
@@ -383,10 +398,7 @@ def create_app():
         return qty_text(value)
     qty_filter = (app.template_filter('qty'))(qty_filter)
     def day_filter(value):
-        if (not value):
-            return '—'
-        months = [*[], *('', 'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.')]
-        return f'{(value.day)} {(months[value.month])} {((value.year + 543))}'
+        return thai_day(value)
     day_filter = (app.template_filter('day'))(day_filter)
     def missing(_error):
         return (render_template('error.html', title='ไม่พบหน้านี้', message='ไม่มีหน้านี้อยู่ในระบบ'), 404)
@@ -395,8 +407,11 @@ def create_app():
         return (render_template('error.html', title='ไม่มีสิทธิ์', message='บัญชีนี้เปิดหน้านี้ไม่ได้'), 403)
     forbidden = (app.errorhandler(403))(forbidden)
     def csrf_expired(_error):
-        if ('application/x-ndjson' in (request.headers.get('Accept') or '')):
+        accept = request.headers.get('Accept') or ''
+        if ('application/x-ndjson' in accept):
             return _import_events([{'step': 'error', 'message': 'หน้านี้หมดอายุแล้ว รีเฟรชแล้วเลือกไฟล์อีกครั้ง'}])
+        if ('application/json' in accept) or (request.path or '').endswith(('/slip', '/plate')):
+            return jsonify({'message': 'หน้านี้หมดอายุแล้ว รีเฟรชแล้วลองใหม่'}), 400
         flash('หน้านี้หมดอายุแล้ว ลองเข้าสู่ระบบอีกครั้ง', 'error')
         nxt = safe_local(((request.form).get('next') or (request.args).get('next')))
         if (request.endpoint == 'login'):
@@ -412,6 +427,18 @@ def create_app():
     def bad_request(_error):
         return (render_template('error.html', title='เปิดหน้านี้ไม่ได้', message='คำขอไม่ถูกต้อง กลับไปเข้าสู่ระบบแล้วลองใหม่'), 400)
     bad_request = (app.errorhandler(400))(bad_request)
+    def server_error(error):
+        db = getattr(g, 'db', None)
+        if db is not None:
+            db.rollback()
+        app.logger.exception('Unhandled server error: %s', error)
+        accept = request.headers.get('Accept') or ''
+        if 'application/x-ndjson' in accept:
+            return (_import_events([{'step': 'error', 'message': 'ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้ง'}]), 500)
+        if 'application/json' in accept or (request.path or '').endswith(('/slip', '/plate')):
+            return jsonify({'message': 'ระบบขัดข้องชั่วคราว ลองใหม่อีกครั้ง'}), 500
+        return (render_template('error.html', title='ระบบขัดข้อง', message='เกิดข้อผิดพลาดชั่วคราว กรุณาลองใหม่อีกครั้ง'), 500)
+    server_error = (app.errorhandler(500))(server_error)
     def login():
         nxt = safe_local((request.values).get('next'))
         username = ''
@@ -667,11 +694,13 @@ def create_app():
         if ((g.user).role in frozenset({'ship', 'customer'})):
             return redirect(url_for('field_board'))
         filters = _apply_range(parse_filters(request.args))
-        analytics = build_analytics(g.db, filters)
-        issues = _actionable(build_insights(g.db, filters))
+        current_tickets = (filtered_tickets(g.db, filters)).all()
+        openings = opening_map(g.db)
+        analytics = build_analytics(g.db, filters, tickets=current_tickets, openings=openings)
+        issues = _actionable(build_insights(g.db, filters, tickets=current_tickets, openings=openings))
         earlier = previous_filters(filters)
-        previous = (build_analytics(g.db, earlier) if earlier else None)
-        analysis = analyze_steps((filtered_tickets(g.db, filters)).all(), opening_map(g.db), (date.today)())
+        previous = (build_analytics(g.db, earlier, openings=openings) if earlier else None)
+        analysis = analyze_steps(current_tickets, openings, (date.today)())
         provinces, families, batches = _options()
         orders_mode = bool(filters['bp'])
         roster_source = (analytics['orders'] if orders_mode else analytics['customers'])
@@ -1089,7 +1118,7 @@ def create_app():
                 listed = sale_base.filter(Ticket.step == 7)
             else:
                 listed = sale_base.filter(Ticket.step <= 7)
-            page, pages, total, rows = paginate(listed)
+            page, pages, total, rows = paginate(listed.options(selectinload(Ticket.events)))
         else:
             steps = LANE_BY_ID[role][2]
             base = yard_base(role, steps)
@@ -1100,7 +1129,7 @@ def create_app():
             if province and province not in yard_provinces:
                 yard_provinces.append(province)
                 yard_provinces.sort()
-            page, pages, total, rows = paginate(_when_query(base, when, today).order_by(Ticket.delivery_date, Ticket.customer_name, Ticket.id))
+            page, pages, total, rows = paginate(_when_query(base, when, today).options(selectinload(Ticket.events)).order_by(Ticket.delivery_date, Ticket.customer_name, Ticket.id))
         limits = load_sla(g.db)
         bands = load_route_bands(g.db)
         for row in rows:
@@ -1515,7 +1544,13 @@ def create_app():
             data = (_visit_serializer()).loads(token, max_age=604800)
         except (BadSignature, SignatureExpired):
             return None, '', True
-        ticket = (g.db).get(Ticket, int((data.get('ticket') or 0)))
+        if not isinstance(data, dict):
+            return None, '', False
+        try:
+            ticket_id = int(data.get('ticket') or 0)
+        except (TypeError, ValueError):
+            return None, '', False
+        ticket = (g.db).get(Ticket, ticket_id)
         role = (data.get('role') or '')
         if (not ticket) or (role not in frozenset({'driver', 'customer'})):
             return None, '', False
@@ -1631,6 +1666,9 @@ def create_app():
                     if len(file_bytes) > EXCEL_LIMIT:
                         flash('ไฟล์ใหญ่เกิน 40 MB', 'error')
                         return redirect(url_for('data_edit', batch_id=batch.id))
+                    if not _is_xlsx_bytes(file_bytes):
+                        flash('ไฟล์นี้ไม่ใช่ Excel .xlsx', 'error')
+                        return redirect(url_for('data_edit', batch_id=batch.id))
             try:
                 actor = ((g.user).display_name if g.user else None)
                 stats = revise_batch(g.db, batch, ((request.form).get('original_name') or ''), ((request.form).get('note') or ''), file_bytes=file_bytes, actor=actor)
@@ -1677,8 +1715,8 @@ def create_app():
             batch = (next((item for item in (batches) if item.is_latest), None) or (batches[0] if batches else None))
         if (batch is None):
             return render_template('sheet.html', title='ตาราง Excel', batch=None, batches=[], grid=None, check=None)
-        path = (STORAGE / batch.stored_name)
-        if (not path.exists()):
+        path = _safe_stored_path(STORAGE, batch.stored_name)
+        if path is None:
             flash('ไม่พบไฟล์ต้นฉบับบนเซิร์ฟเวอร์', 'error')
             return redirect(url_for('upload', batch=batch.id))
         grid = read_sheet_grid(path, ((request.args).get('sheet') or None))
@@ -1724,6 +1762,8 @@ def create_app():
         filename = (Path(upload_file.filename)).name
         if len(file_bytes) > EXCEL_LIMIT:
             return reject('ไฟล์ใหญ่เกิน 40 MB')
+        if not _is_xlsx_bytes(file_bytes):
+            return reject('ไฟล์นี้ไม่ใช่ Excel .xlsx')
         actor = ((g.user).display_name if g.user else None)
         role = ((g.user).role if g.user else '')
         user_id = ((g.user).id if g.user else None)
@@ -1762,8 +1802,8 @@ def create_app():
         batch = (g.db).get(UploadBatch, batch_id)
         if (not batch):
             abort(404)
-        path = (STORAGE / batch.stored_name)
-        if (not path.exists()):
+        path = _safe_stored_path(STORAGE, batch.stored_name)
+        if path is None:
             abort(404)
         return send_file(path, as_attachment=True, download_name=batch.original_name)
     upload_file = (app.get('/upload/<int:batch_id>/file'))(upload_file)
@@ -1869,7 +1909,8 @@ def create_app():
             focus = (g.db).get(OpeningBatch, int(focus_id))
         if focus is None:
             focus = next((item for item in batches if item.is_latest), None)
-        page = pages = total = 1
+        page = pages = 1
+        total = 0
         start = end = 0
         lines = []
         if focus:
@@ -1895,6 +1936,9 @@ def create_app():
             return redirect(url_for('openings'))
         if len(file_bytes) > EXCEL_LIMIT:
             flash('ไฟล์ใหญ่เกิน 40 MB', 'error')
+            return redirect(url_for('openings'))
+        if not _is_xlsx_bytes(file_bytes):
+            flash('ไฟล์นี้ไม่ใช่ Excel .xlsx', 'error')
             return redirect(url_for('openings'))
         try:
             batch = ingest_opening(g.db, file_bytes, Path(upload_file.filename).name, uploaded_by=((g.user).display_name if g.user else None))
@@ -1931,8 +1975,8 @@ def create_app():
         batch = (g.db).get(OpeningBatch, batch_id)
         if not batch:
             abort(404)
-        path = OPENING_DIR / (batch.stored_name or '')
-        if not path.is_file():
+        path = _safe_stored_path(OPENING_DIR, batch.stored_name)
+        if path is None:
             abort(404)
         return send_file(path, as_attachment=True, download_name=batch.original_name)
 
@@ -2265,6 +2309,14 @@ def create_app():
         if not new_name:
             flash('ระบุชื่อสาขา', 'error')
             return redirect(back)
+        new_key = branch_key(new_name)
+        duplicate = next(
+            (row for row in branches_for(g.db, branch.bp_code) if row.id != branch.id and branch_key(row.name) == new_key),
+            None,
+        )
+        if duplicate is not None:
+            flash('มีชื่อสาขานี้อยู่แล้วสำหรับลูกค้ารายนี้', 'error')
+            return redirect(back)
         old_name = branch.name
         branch.name = new_name
         for t in (g.db).query(Ticket).filter_by(branch_id=branch.id).all():
@@ -2418,11 +2470,9 @@ class CsrfError(Exception):
     'The form was opened too long ago, or the session cookie was replaced.'
 
 def check_csrf():
-    token = ((request.form).get('csrf') or '')
-    if token:
-        if (token != (session.get)('csrf')):
-            raise CsrfError()
-    else:
+    token = ((request.form).get('csrf') or request.headers.get('X-CSRF-Token') or '')
+    expected = session.get('csrf') or ''
+    if not token or not expected or not secrets.compare_digest(token, expected):
         raise CsrfError()
     return None
 
@@ -2587,9 +2637,12 @@ def _when_query(query, when, today):
     return query.filter(or_(Ticket.delivery_date <= today, Ticket.delivery_date.is_(None)))
 
 def _when_counts(query, today):
-    today_n = query.filter(Ticket.delivery_date == today).count()
-    overdue_n = query.filter(or_(Ticket.delivery_date < today, Ticket.delivery_date.is_(None))).count()
-    later_n = query.filter(Ticket.delivery_date > today).count()
+    row = query.order_by(None).with_entities(
+        func.coalesce(func.sum(case((Ticket.delivery_date == today, 1), else_=0)), 0),
+        func.coalesce(func.sum(case((or_(Ticket.delivery_date < today, Ticket.delivery_date.is_(None)), 1), else_=0)), 0),
+        func.coalesce(func.sum(case((Ticket.delivery_date > today, 1), else_=0)), 0),
+    ).one()
+    today_n, overdue_n, later_n = int(row[0] or 0), int(row[1] or 0), int(row[2] or 0)
     return {"today": today_n, "overdue": overdue_n, "later": later_n, "due": today_n + overdue_n}
 
 def _options():
@@ -2835,40 +2888,58 @@ def _new_user(form, public, first_admin):
     return (None, User(username=username, display_name=name, password_hash=hash_password(password), role=role, active=(not public), created_at=(datetime.now)()))
 
 def _customer_choices():
+    from models import OpeningBalance
     found = {}
-    rows = (g.db).query(Ticket.bp_code, Ticket.customer_name).filter((Ticket.bp_code).isnot(None)).all()
+    rows = (
+        (g.db).query(Ticket.bp_code, func.max(Ticket.customer_name))
+        .filter(Ticket.bp_code.isnot(None))
+        .group_by(Ticket.bp_code)
+        .all()
+    )
     for bp, name in rows:
-        if (not bp):
-            continue
-        if (not (bp not in found)):
-            continue
-        found[bp] = (name or bp)
+        if bp:
+            found[bp] = (name or bp)
+    opening_rows = (
+        (g.db).query(OpeningBalance.bp_code, func.max(OpeningBalance.customer_name))
+        .filter(OpeningBalance.bp_code.isnot(None))
+        .group_by(OpeningBalance.bp_code)
+        .all()
+    )
+    for bp, name in opening_rows:
+        if bp and bp not in found:
+            found[bp] = (name or bp)
     return sorted(found.items(), key=(lambda item: item[1]))
 
 def _clean_bp(value):
+    from models import OpeningBalance
     bp = (value or '').strip()
-    if (not bp):
+    if not bp:
         return None
-    known = {code for code, _name in _customer_choices()}
-    if (bp not in known):
+    if (g.db).query(Ticket.id).filter(Ticket.bp_code == bp).first() is not None:
+        return bp
+    if (g.db).query(OpeningBalance.id).filter(OpeningBalance.bp_code == bp).first() is not None:
+        return bp
+    return None
+
+def _is_xlsx_bytes(data):
+    return bool(data) and (data.startswith(b'PK\x03\x04') or data.startswith(b'PK\x05\x06'))
+
+def _safe_stored_path(base_dir, stored_name):
+    name = (stored_name or '').strip()
+    if not name or name in {'.', '..'}:
         return None
-    return bp
+    root = base_dir.resolve()
+    candidate = (base_dir / name).resolve()
+    if root not in candidate.parents or not candidate.is_file():
+        return None
+    return candidate
 
 def _safe_next(value):
     target = (value or '').strip()
-    if target.startswith('/'):
-        if (not target.startswith('//')):
-            if ('\\' in target):
-                return None
-        else:
-            return None
-    else:
+    if not target.startswith('/') or target.startswith('//') or '\\' in target:
         return None
     path = (target.split('?', 1))[0].split('#', 1)[0]
-    if (not path.startswith('/field/')):
-        if path.startswith('/tickets/'):
-            return target
-    else:
+    if path.startswith(('/field/', '/tickets/', '/stock/', '/admin/', '/insights')):
         return target
     return None
 
@@ -2957,4 +3028,4 @@ app = create_app()
 
 # rules-reload
 if (__name__ == '__main__'):
-    app.run(host='0.0.0.0', port=5088, debug=True, threaded=True, reloader_type='stat', exclude_patterns=['*uploads*', '*storage*', '*__pycache__*'])
+    app.run(host='0.0.0.0', port=5088, debug=FLASK_DEBUG, threaded=True, reloader_type='stat', exclude_patterns=['*uploads*', '*storage*', '*__pycache__*'])

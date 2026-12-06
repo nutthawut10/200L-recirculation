@@ -13,7 +13,7 @@
       <button type="button" class="theme-toggle top-theme" aria-pressed="false" aria-label="โหมดมืด"><svg class="ico ico-sun" viewBox="0 0 24 24" aria-hidden="true"><path class="rays" pathLength="1" d="M12 3.5v2M12 18.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M3.5 12h2M18.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/><circle pathLength="1" cx="12" cy="12" r="3.2"/></svg><span>โหมดมืด</span></button>
       <p class="eyebrow">บัญชี</p>
       <h2>เข้าสู่ระบบ</h2>
-      <p class="hint">{% if next_url %}หลังเข้าสู่ระบบจะกลับไปหน้าที่ค้างไว้{% else %}ฝ่ายขาย คลัง ขนส่ง ลูกค้า และผู้ดูแล เห็นคนละส่วนของเที่ยวเดียวกัน{% endif %}</p>
+      <p class="hint">{% if next_url %}หลังเข้าสู่ระบบจะกลับไปหน้าที่ค้างไว้{% else %}เข้าถึงข้อมูลเที่ยวและยอดถังตามสิทธิ์ของคุณ{% endif %}</p>
       <form method="post" action="{{ url_for('login') }}">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}

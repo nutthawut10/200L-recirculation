@@ -5,6 +5,7 @@ let currentHot = -1;
 let currentPinned = -1;
 let currentSort = "all";
 let currentFilterKey = "";
+let rosterState = null;
 
 const stage = document.getElementById("yard");
 const holder = document.getElementById("chart-data");
@@ -12,11 +13,16 @@ const canvas = document.getElementById("yard-canvas");
 
 if (stage && holder && canvas) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const payload = JSON.parse(holder.textContent);
-  const mode = payload.mode;
-  const baseRoster = (payload.roster || payload.bars || []).filter(function (row) {
-    return partQty(row) > 0;
-  });
+  let payload = null;
+  try {
+    payload = JSON.parse(holder.textContent);
+  } catch (_e) {
+    payload = null;
+  }
+  const mode = payload && payload.mode;
+  const baseRoster = payload
+    ? (payload.roster || payload.bars || []).filter(function (row) { return partQty(row) > 0; })
+    : [];
 
   if (!baseRoster.length || !hasWebGL()) {
     showFallback();
@@ -33,7 +39,7 @@ function hasWebGL() {
   try {
     const probe = document.createElement("canvas");
     return !!(probe.getContext("webgl2") || probe.getContext("webgl"));
-  } catch (error) {
+  } catch (_e) {
     return false;
   }
 }
@@ -131,7 +137,7 @@ function openRow(row, mode) {
     return;
   }
   if (mode === "orders") {
-    location.href = "/tickets/" + row.id;
+    location.href = "/tickets/" + encodeURIComponent(row.id);
     return;
   }
   const url = new URL(location.href);
@@ -141,7 +147,7 @@ function openRow(row, mode) {
 }
 
 function initYard(THREE, baseRoster, tail, mode, reduced) {
-  const night = document.documentElement.getAttribute("data-theme") === "dark";
+  let night = document.documentElement.getAttribute("data-theme") === "dark";
   const DRUM_H = 0.48;
   const DRUM_GAP = 0.03;
   const MAX_VISUAL = 8;
@@ -188,19 +194,27 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
   rim.position.set(-8, 6, -5);
   scene.add(rim);
 
+  /* Shared geometries & textures (kept alive across rebuilds) */
   const bodyGeo = new THREE.CylinderGeometry(0.41, 0.425, DRUM_H, 32);
   const ribGeo = new THREE.TorusGeometry(0.422, 0.014, 10, 32);
   ribGeo.rotateX(Math.PI / 2);
   const lidGeo = new THREE.CylinderGeometry(0.405, 0.405, 0.05, 32);
   const bungGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.022, 16);
+  const plinthGeo = new THREE.CylinderGeometry(0.64, 0.72, 0.075, 32);
   const ringGeo = new THREE.RingGeometry(0.68, 0.78, 40);
   ringGeo.rotateX(-Math.PI / 2);
+  const shadeGeo = new THREE.PlaneGeometry(1.75, 1.75);
   const shadowTex = shadowTexture(THREE);
+  const shadeMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false });
+  const bungMat = new THREE.MeshStandardMaterial({ color: 0x16324a, roughness: 0.4, metalness: 0.5 });
   const wraps = {
     returned: drumWrap(THREE, colors.returned),
     still_out: drumWrap(THREE, colors.still_out),
     waiting: drumWrap(THREE, colors.waiting),
   };
+
+  const sharedGeos = new Set([bodyGeo, ribGeo, lidGeo, bungGeo, plinthGeo, ringGeo, shadeGeo]);
+  const sharedMats = new Set([shadeMat, bungMat]);
 
   const root = new THREE.Group();
   scene.add(root);
@@ -209,6 +223,7 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
   let stacks = [];
   let meshes = [];
   let labelNodes = [];
+  let plinthMats = [];
   let floorMesh = null;
   let outerRing = null;
 
@@ -237,12 +252,40 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
   let moved = 0;
   let lastX = 0;
   let lastY = 0;
+  let rafId = 0;
+  let stageVisible = true;
+  let disposed = false;
+
+  function disposeRoot() {
+    const matsToDispose = new Set();
+    const geosToDispose = new Set();
+    const texToDispose = new Set();
+    root.traverse(function (obj) {
+      if (obj.geometry && !sharedGeos.has(obj.geometry)) geosToDispose.add(obj.geometry);
+      if (obj.material) {
+        const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+        list.forEach(function (mat) {
+          if (!sharedMats.has(mat)) {
+            matsToDispose.add(mat);
+            if (mat.map && mat.map !== shadowTex && mat.map !== wraps.returned && mat.map !== wraps.still_out && mat.map !== wraps.waiting) {
+              texToDispose.add(mat.map);
+            }
+          }
+        });
+      }
+    });
+    while (root.children.length) root.remove(root.children[0]);
+    geosToDispose.forEach(function (g) { g.dispose(); });
+    matsToDispose.forEach(function (m) { m.dispose(); });
+    texToDispose.forEach(function (t) { t.dispose(); });
+    plinthMats = [];
+    floorMesh = null;
+    outerRing = null;
+  }
 
   function buildColumns() {
-    while (root.children.length) {
-      root.remove(root.children[0]);
-    }
-    labels.replaceChildren();
+    disposeRoot();
+    if (labels) labels.replaceChildren();
     columns = [];
     stacks = [];
     meshes = [];
@@ -267,9 +310,22 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
       let y = 0.09 + DRUM_H / 2;
       const drumItems = [];
       parts.forEach(function (part, partIdx) {
-        const material = drumMaterial(THREE, colors[part.key], wraps[part.key]);
+        if (!part.visual) return;
+        const bodyMat = drumMaterial(THREE, colors[part.key], wraps[part.key]);
+        const ribMat = new THREE.MeshStandardMaterial({ color: colors[part.key], roughness: 0.3, metalness: 0.45 });
+        const lidMat = new THREE.MeshPhysicalMaterial({
+          color: colors[part.key],
+          roughness: 0.26,
+          metalness: 0.36,
+          clearcoat: 0.72,
+          clearcoatRoughness: 0.18,
+        });
+        lidMat.color.lerp(new THREE.Color(0xffffff), 0.38);
+        lidMat.emissive = new THREE.Color(colors[part.key]);
+        lidMat.emissiveIntensity = 0;
+
         for (let n = 0; n < part.visual; n += 1) {
-          const drum = makeDrum(THREE, bodyGeo, ribGeo, lidGeo, bungGeo, material, colors[part.key], part.key);
+          const drum = makeDrum(THREE, bodyGeo, ribGeo, lidGeo, bungGeo, bodyMat, ribMat, lidMat, bungMat, part.key);
           const baseY = y;
           drum.position.y = baseY;
           drum.rotation.y = (index * 0.55 + n * 0.4) % (Math.PI * 2);
@@ -298,7 +354,8 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
         roughness: 0.65,
         metalness: 0.08,
       });
-      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.72, 0.075, 32), plinthMat);
+      plinthMats.push(plinthMat);
+      const plinth = new THREE.Mesh(plinthGeo, plinthMat);
       plinth.position.y = 0.038;
       plinth.userData.col = index;
       meshes.push(plinth);
@@ -318,10 +375,7 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
       column.userData.halo = halo;
       column.userData.hasPending = hasPending;
 
-      const shade = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.75, 1.75),
-        new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
-      );
+      const shade = new THREE.Mesh(shadeGeo, shadeMat);
       shade.rotation.x = -Math.PI / 2;
       shade.position.y = 0.01;
       column.add(shade);
@@ -330,30 +384,32 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
       columns.push(column);
       stacks.push(stack);
 
-      const count = document.createElement("button");
-      count.type = "button";
-      count.className = "yard-count" + (num(row.waiting) > 0 ? " is-wait" : (num(row.still_out) > 0 ? " is-out" : " is-ok"));
-      const shownNum = metricFor(row, currentSort);
-      const shortName = (row.name || "").replace(/^(บจก\.|บมจ\.|หจก\.)\s*/, "").slice(0, 14);
-      count.innerHTML =
-        "<b>" + qty(shownNum) + "</b>" +
-        "<small>" + escapeHtml(row.rest ? row.name : shortName) + "</small>";
-      count.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        pinColumn(index);
-      });
-      count.addEventListener("dblclick", function (ev) {
-        ev.stopPropagation();
-        openRow(row, mode);
-      });
-      labels.appendChild(count);
+      if (labels) {
+        const count = document.createElement("button");
+        count.type = "button";
+        count.className = "yard-count" + (num(row.waiting) > 0 ? " is-wait" : (num(row.still_out) > 0 ? " is-out" : " is-ok"));
+        const shownNum = metricFor(row, currentSort);
+        const shortName = (row.name || "").replace(/^(บจก\.|บมจ\.|หจก\.)\s*/, "").slice(0, 14);
+        count.innerHTML =
+          "<b>" + qty(shownNum) + "</b>" +
+          "<small>" + escapeHtml(row.rest ? row.name : shortName) + "</small>";
+        count.addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          pinColumn(index);
+        });
+        count.addEventListener("dblclick", function (ev) {
+          ev.stopPropagation();
+          openRow(row, mode);
+        });
+        labels.appendChild(count);
 
-      labelNodes.push({
-        count: count,
-        stack: stack,
-        baseTop: Math.max(DRUM_H, y - DRUM_GAP - DRUM_H / 2),
-        nudge: -18,
-      });
+        labelNodes.push({
+          count: count,
+          stack: stack,
+          baseTop: Math.max(DRUM_H, y - DRUM_GAP - DRUM_H / 2),
+          nudge: -18,
+        });
+      }
     });
 
     const span = Math.max(4.4, (rows.length - 1) * gap * 0.58 + 2.6);
@@ -377,7 +433,35 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
     applyKeyFilter();
   }
 
+  function applyTheme() {
+    const nextNight = document.documentElement.getAttribute("data-theme") === "dark";
+    if (nextNight === night) return;
+    night = nextNight;
+    plinthMats.forEach(function (mat) {
+      mat.color.setHex(night ? 0x24303c : 0xf7fafc);
+    });
+    if (floorMesh && floorMesh.material) {
+      const oldMap = floorMesh.material.map;
+      floorMesh.material.map = floorTexture(THREE, night);
+      floorMesh.material.needsUpdate = true;
+      if (oldMap) oldMap.dispose();
+    }
+    if (outerRing && outerRing.material) {
+      outerRing.material.color.setHex(night ? 0x314152 : 0xd5e1ee);
+    }
+    if (!rafId && !disposed) renderer.render(scene, camera);
+  }
+
+  window.addEventListener("drum:theme", applyTheme);
+  if (window.MutationObserver) {
+    new MutationObserver(applyTheme).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+  }
+
   function resize() {
+    if (disposed) return;
     const width = stage.clientWidth || 640;
     const height = stage.clientHeight || 440;
     renderer.setSize(width, height, false);
@@ -496,31 +580,31 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
         '<button type="button" class="btn slim" data-hud-act="drill">ดูกองถังรายเที่ยว</button>' +
         (row.bp && row.bp !== "unknown"
           ? '<a class="btn ghost slim" href="/stock/' + bpParam + '">เปิดการ์ดถัง</a>' +
-            '<a class="btn ghost slim" href="/tickets?bp=' + bpParam + '">ดูตั๋ว (' + qty(row.trips || 0) + ')</a>'
+            '<a class="btn ghost slim" href="/tickets?bp=' + bpParam + '">ดูตั๋ว (' + qty(row.trips || 0) + ")</a>"
           : "");
     }
 
     hud.innerHTML =
       '<div class="yard-hud-head">' +
-        '<div>' +
-          '<span class="yard-hud-rank">อันดับ #' + (index + 1) + '</span>' +
-          '<h3>' + escapeHtml(row.name || "ไม่ระบุ") + '</h3>' +
-          (sub ? '<p>' + escapeHtml(sub) + '</p>' : '') +
-        '</div>' +
+        "<div>" +
+          '<span class="yard-hud-rank">อันดับ #' + (index + 1) + "</span>" +
+          "<h3>" + escapeHtml(row.name || "ไม่ระบุ") + "</h3>" +
+          (sub ? "<p>" + escapeHtml(sub) + "</p>" : "") +
+        "</div>" +
         '<button type="button" class="yard-hud-close" aria-label="ปิดรายละเอียด">✕</button>' +
-      '</div>' +
+      "</div>" +
       '<div class="yard-hud-bar" aria-hidden="true">' +
         '<i style="width:' + pRet + '%;background:#1d6b45"></i>' +
         '<i style="width:' + pOut + '%;background:#1f4f86"></i>' +
         '<i style="width:' + pWait + '%;background:#3f7eb8"></i>' +
-      '</div>' +
+      "</div>" +
       '<div class="yard-hud-metrics">' +
-        '<div><span>ส่งรวม</span><b>' + qty(total) + '</b></div>' +
-        '<div><span>รับคืน</span><b style="color:#1d6b45">' + qty(row.returned) + '</b><small>' + pRet + '%</small></div>' +
-        '<div><span>อยู่ที่ลูกค้า</span><b style="color:#1f4f86">' + qty(row.still_out) + '</b><small>' + pOut + '%</small></div>' +
-        '<div><span>รอกรอก</span><b style="color:#3f7eb8">' + qty(row.waiting) + '</b><small>' + pWait + '%</small></div>' +
-      '</div>' +
-      '<div class="yard-hud-actions">' + actionsHtml + '</div>';
+        "<div><span>ส่งรวม</span><b>" + qty(total) + "</b></div>" +
+        '<div><span>รับคืน</span><b style="color:#1d6b45">' + qty(row.returned) + "</b><small>" + pRet + "%</small></div>" +
+        '<div><span>อยู่ที่ลูกค้า</span><b style="color:#1f4f86">' + qty(row.still_out) + "</b><small>" + pOut + "%</small></div>" +
+        '<div><span>รอกรอก</span><b style="color:#3f7eb8">' + qty(row.waiting) + "</b><small>" + pWait + "%</small></div>" +
+      "</div>" +
+      '<div class="yard-hud-actions">' + actionsHtml + "</div>";
 
     hud.hidden = false;
     const closeBtn = hud.querySelector(".yard-hud-close");
@@ -562,8 +646,10 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
     });
     document.querySelectorAll("#yard-key li[data-key]").forEach(function (li) {
       const k = li.getAttribute("data-key");
-      li.classList.toggle("is-on", currentFilterKey === k);
-      li.classList.toggle("is-dim", Boolean(currentFilterKey && currentFilterKey !== k));
+      const active = currentFilterKey === k;
+      li.classList.toggle("is-on", active);
+      li.classList.toggle("is-dim", Boolean(currentFilterKey && !active));
+      li.setAttribute("aria-pressed", active ? "true" : "false");
     });
   }
 
@@ -578,14 +664,20 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
     }
   };
 
-  function hover(event) {
+  function pickAt(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    if (!rect.width || !rect.height) return { col: -1, rect: rect };
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
     const hits = raycaster.intersectObjects(meshes, true);
-    const next = hits.length && hits[0].object.userData.col !== undefined ? hits[0].object.userData.col : -1;
-    setHot(next, true);
+    const col = hits.length && hits[0].object.userData.col !== undefined ? hits[0].object.userData.col : -1;
+    return { col: col, rect: rect };
+  }
+
+  function hover(event) {
+    const hit = pickAt(event.clientX, event.clientY);
+    setHot(hit.col, true);
     if (hot < 0 || hot === pinned || !tip) return;
     const row = plan.rows[hot];
     if (!row) return;
@@ -594,8 +686,8 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
       "<strong>" + escapeHtml(row.name || "") + "</strong>" +
       "<span>รับคืน " + qty(row.returned) + " · อยู่ที่ลูกค้า " + qty(row.still_out) + " · รอกรอก " + qty(row.waiting) + "</span>" +
       "<small style='display:block;color:var(--blue);margin-top:2px;font-weight:600'>คลิกเพื่อดูการ์ด · ดับเบิลคลิกเพื่อเปิด</small>";
-    const left = Math.min(event.clientX - rect.left + 14, rect.width - 220);
-    const top = Math.min(event.clientY - rect.top + 14, rect.height - 84);
+    const left = Math.min(event.clientX - hit.rect.left + 14, hit.rect.width - 220);
+    const top = Math.min(event.clientY - hit.rect.top + 14, hit.rect.height - 84);
     tip.style.left = Math.max(8, left) + "px";
     tip.style.top = Math.max(8, top) + "px";
   }
@@ -607,7 +699,7 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
     lastX = event.clientX;
     lastY = event.clientY;
     stage.classList.add("is-drag");
-    canvas.setPointerCapture(event.pointerId);
+    try { canvas.setPointerCapture(event.pointerId); } catch (_e) {}
   });
 
   canvas.addEventListener("pointermove", function (event) {
@@ -619,25 +711,33 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
       targetPolar = Math.min(1.36, Math.max(0.52, targetPolar + dy * 0.005));
       lastX = event.clientX;
       lastY = event.clientY;
+      return;
     }
-    hover(event);
+    if (event.pointerType !== "touch") hover(event);
   });
 
   canvas.addEventListener("pointerup", function (event) {
     dragging = false;
     stage.classList.remove("is-drag");
     if (moved < 6) {
-      if (hot >= 0) {
-        if (pinned === hot) {
-          openRow(plan.rows[hot], mode);
+      const tapped = event.pointerType === "touch" ? pickAt(event.clientX, event.clientY).col : hot;
+      if (tapped >= 0) {
+        if (pinned === tapped) {
+          openRow(plan.rows[tapped], mode);
         } else {
-          pinColumn(hot, false);
+          pinColumn(tapped, false);
         }
       } else if (pinned >= 0) {
         resetCamera();
       }
     }
-    hover(event);
+    if (event.pointerType !== "touch") hover(event);
+  });
+
+  canvas.addEventListener("pointercancel", function () {
+    dragging = false;
+    stage.classList.remove("is-drag");
+    setHot(-1, false);
   });
 
   canvas.addEventListener("pointerleave", function () {
@@ -651,6 +751,12 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
     setTour(false);
     targetRadius = Math.min(24, Math.max(6.2, targetRadius + event.deltaY * 0.01));
   }, { passive: false });
+
+  canvas.addEventListener("webglcontextlost", function (event) {
+    event.preventDefault();
+    stopLoop();
+    showFallback();
+  });
 
   document.querySelectorAll("[data-yard-mode]").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -676,10 +782,17 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
   });
 
   document.querySelectorAll("#yard-key li[data-key]").forEach(function (li) {
-    li.addEventListener("click", function () {
+    function toggleKey() {
       const k = li.getAttribute("data-key") || "";
       currentFilterKey = currentFilterKey === k ? "" : k;
       applyKeyFilter();
+    }
+    li.addEventListener("click", toggleKey);
+    li.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        toggleKey();
+      }
     });
   });
 
@@ -723,7 +836,53 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
   bindRoster(roster, plan, mode);
   setTour(tourOn);
 
+  function shouldRun() {
+    return !disposed && stageVisible && !document.hidden;
+  }
+
+  function startLoop() {
+    if (!rafId && shouldRun()) {
+      lastTourSwitch = performance.now();
+      rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  function stopLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
+  if (window.IntersectionObserver) {
+    new IntersectionObserver(function (entries) {
+      stageVisible = entries.some(function (entry) { return entry.isIntersecting; });
+      if (stageVisible) startLoop();
+      else stopLoop();
+    }, { threshold: 0.02 }).observe(stage);
+  }
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) stopLoop();
+    else startLoop();
+  });
+
+  window.addEventListener("pagehide", function () {
+    disposed = true;
+    stopLoop();
+    resizeObserver.disconnect();
+    disposeRoot();
+    sharedGeos.forEach(function (g) { g.dispose(); });
+    sharedMats.forEach(function (m) { m.dispose(); });
+    shadowTex.dispose();
+    Object.keys(wraps).forEach(function (k) { wraps[k].dispose(); });
+    renderer.dispose();
+  });
+
   function frame(now) {
+    rafId = 0;
+    if (!shouldRun()) return;
+
     if (tourOn && !dragging && plan.rows.length) {
       if (pinned < 0) {
         targetYaw = 0.06 + Math.sin(now * 0.00042) * 0.22;
@@ -792,9 +951,9 @@ function initYard(THREE, baseRoster, tail, mode, reduced) {
       node.count.style.zIndex = String(Math.round((1 - crown.z) * 100));
     });
 
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(frame);
   }
-  requestAnimationFrame(frame);
+  startLoop();
 }
 
 function markButtons(index) {
@@ -815,13 +974,21 @@ function bindRoster(roster, plan, mode) {
   if (!nameRow) return;
   const unit = mode === "orders" ? "เที่ยว" : "บริษัท";
   const total = plan.rest ? plan.featured + plan.rows[plan.featured].restCount : roster.length;
-  let query = find ? find.value : "";
-  let shown = PAGE;
+
+  rosterState = {
+    roster: roster,
+    plan: plan,
+    mode: mode,
+    unit: unit,
+    total: total,
+    query: find ? find.value : "",
+    shown: PAGE,
+  };
 
   function matches() {
-    const text = (query || "").trim().toLowerCase();
-    if (!text) return roster.map(function (row, index) { return { row: row, index: index }; });
-    return roster.reduce(function (found, row, index) {
+    const text = (rosterState.query || "").trim().toLowerCase();
+    if (!text) return rosterState.roster.map(function (row, index) { return { row: row, index: index }; });
+    return rosterState.roster.reduce(function (found, row, index) {
       const hay = ((row.name || "") + " " + (row.bp || "") + " " + (row.province || "")).toLowerCase();
       if (hay.indexOf(text) >= 0) found.push({ row: row, index: index });
       return found;
@@ -829,15 +996,16 @@ function bindRoster(roster, plan, mode) {
   }
 
   function draw() {
+    if (!rosterState) return;
     const found = matches();
-    const slice = found.slice(0, shown);
+    const slice = found.slice(0, rosterState.shown);
     nameRow.replaceChildren();
     slice.forEach(function (item) {
       const chip = document.createElement("button");
       chip.type = "button";
-      const slot = slotFor(item.index, plan);
+      const slot = slotFor(item.index, rosterState.plan);
       chip.setAttribute("data-slot", String(slot));
-      if (item.index < plan.featured) chip.setAttribute("data-own", "1");
+      if (item.index < rosterState.plan.featured) chip.setAttribute("data-own", "1");
       const mark = document.createElement("i");
       if (num(item.row.waiting) > 0) mark.style.background = "#3f7eb8";
       else if (num(item.row.still_out) > 0) mark.style.background = "#1f4f86";
@@ -850,47 +1018,50 @@ function bindRoster(roster, plan, mode) {
       chip.addEventListener("mouseenter", function () { pointAt(slot); });
       chip.addEventListener("mouseleave", function () { pointAt(-1); });
       chip.addEventListener("click", function () {
-        if (item.index < plan.featured) {
+        if (item.index < rosterState.plan.featured) {
           selectSlot(slot, item.row);
         } else {
-          openRow(item.row, mode);
+          openRow(item.row, rosterState.mode);
         }
       });
-      chip.addEventListener("dblclick", function () { openRow(item.row, mode); });
+      chip.addEventListener("dblclick", function () { openRow(item.row, rosterState.mode); });
       nameRow.appendChild(chip);
     });
     if (!slice.length) {
       const empty = document.createElement("p");
       empty.className = "empty";
-      empty.textContent = mode === "orders" ? "ไม่พบเที่ยว" : "ไม่พบบริษัท";
+      empty.textContent = rosterState.mode === "orders" ? "ไม่พบเที่ยว" : "ไม่พบบริษัท";
       nameRow.appendChild(empty);
     } else if (slice.length < found.length) {
       const more = document.createElement("button");
       more.type = "button";
       more.className = "yard-more";
-      more.textContent = "แสดงเพิ่ม " + qty(Math.min(PAGE, found.length - slice.length)) + " " + unit;
+      more.textContent = "แสดงเพิ่ม " + qty(Math.min(PAGE, found.length - slice.length)) + " " + rosterState.unit;
       more.addEventListener("click", function () {
-        shown += PAGE;
+        rosterState.shown += PAGE;
         draw();
       });
       nameRow.appendChild(more);
     }
     if (meta) {
-      if (plan.rest) {
-        meta.textContent = "แสดงบนแท่น 3D " + qty(plan.featured) + " อันดับแรก จาก " + qty(total) + " " + unit + " (คลิกชื่อด้านล่างเพื่อเลือกดูหรือดับเบิลคลิกเพื่อเปิด)";
+      if (rosterState.plan.rest) {
+        meta.textContent = "แสดงบนแท่น 3D " + qty(rosterState.plan.featured) + " อันดับแรก จาก " + qty(rosterState.total) + " " + rosterState.unit + " (คลิกชื่อด้านล่างเพื่อเลือกดูหรือดับเบิลคลิกเพื่อเปิด)";
       } else {
-        meta.textContent = "ทั้งหมด " + qty(total) + " " + unit + " (คลิกเพื่อดูสรุป · ดับเบิลคลิกเพื่อเจาะข้อมูล)";
+        meta.textContent = "ทั้งหมด " + qty(rosterState.total) + " " + rosterState.unit + " (คลิกเพื่อดูสรุป · ดับเบิลคลิกเพื่อเจาะข้อมูล)";
       }
     }
     markButtons(currentPinned >= 0 ? currentPinned : currentHot);
   }
 
+  rosterState.draw = draw;
+
   if (find && !find.dataset.bound) {
     find.dataset.bound = "1";
     find.addEventListener("input", function () {
-      query = find.value;
-      shown = PAGE;
-      draw();
+      if (!rosterState) return;
+      rosterState.query = find.value;
+      rosterState.shown = PAGE;
+      if (rosterState.draw) rosterState.draw();
     });
   }
   draw();
@@ -935,17 +1106,12 @@ function drumMaterial(THREE, color, map) {
   });
 }
 
-function makeDrum(THREE, bodyGeo, ribGeo, lidGeo, bungGeo, material, color, partKey) {
+function makeDrum(THREE, bodyGeo, ribGeo, lidGeo, bungGeo, bodyMat, ribMat, lidMat, bungMat, partKey) {
   const group = new THREE.Group();
-  const body = new THREE.Mesh(bodyGeo, material);
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
   body.userData.glow = true;
   body.userData.partKey = partKey;
 
-  const ribMat = new THREE.MeshStandardMaterial({
-    color: color,
-    roughness: 0.3,
-    metalness: 0.45,
-  });
   const ribTop = new THREE.Mesh(ribGeo, ribMat);
   ribTop.position.y = 0.085;
   ribTop.userData.partKey = partKey;
@@ -953,24 +1119,12 @@ function makeDrum(THREE, bodyGeo, ribGeo, lidGeo, bungGeo, material, color, part
   ribBot.position.y = -0.085;
   ribBot.userData.partKey = partKey;
 
-  const lidMat = new THREE.MeshPhysicalMaterial({
-    color: color,
-    roughness: 0.26,
-    metalness: 0.36,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.18,
-  });
-  lidMat.color.lerp(new THREE.Color(0xffffff), 0.38);
-  lidMat.emissive = new THREE.Color(color);
   const lid = new THREE.Mesh(lidGeo, lidMat);
   lid.position.y = 0.225;
   lid.userData.glow = true;
   lid.userData.partKey = partKey;
 
-  const bung = new THREE.Mesh(
-    bungGeo,
-    new THREE.MeshStandardMaterial({ color: 0x16324a, roughness: 0.4, metalness: 0.5 })
-  );
+  const bung = new THREE.Mesh(bungGeo, bungMat);
   bung.position.y = 0.258;
   bung.position.x = 0.16;
   bung.userData.partKey = partKey;

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#F2F2F7">
   <script>
     (function () {
       var saved = localStorage.getItem("drum-theme");
@@ -12,14 +12,14 @@
       document.documentElement.setAttribute("data-theme", theme);
       if (localStorage.getItem("drum-nav") === "closed") document.documentElement.classList.add("nav-collapsed");
       var meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute("content", theme === "dark" ? "#10161c" : "#ffffff");
+      if (meta) meta.setAttribute("content", theme === "dark" ? "#000000" : "#F2F2F7");
     })();
   </script>
   <title>{{ title }} · ถัง 200 ลิตร</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link href="{{ url_for('static', filename='css/app.css') }}?v=154" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="{{ url_for('static', filename='css/app.css') }}?v=155" rel="stylesheet">
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}">
 </head>
 <body class="{% block body_class %}{% endblock %}">

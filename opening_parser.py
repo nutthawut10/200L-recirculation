@@ -20,57 +20,62 @@ def parse_opening_workbook(source, original_name=""):
         workbook = load_workbook(BytesIO(source), data_only=True)
     else:
         workbook = load_workbook(source, data_only=True)
-    sheet = workbook[workbook.sheetnames[0]]
-    as_of = _as_of(sheet) or _as_of_name(original_name)
-    header_row, columns = _header(sheet)
-    if "code" not in columns or "qty" not in columns:
-        raise ValueError("ไฟล์นี้ไม่ใช่รายงานยอดถังคงค้าง ต้องมีคอลัมน์ Code และ Qty (Drum)")
-    if as_of is None:
-        raise ValueError("หาวันที่ของรายงานไม่เจอ ต้องมีวันที่ในหัวตาราง หรือชื่อไฟล์แบบ YYMMDD")
+    try:
+        if not workbook.sheetnames:
+            raise ValueError("ไฟล์นี้ไม่มีชีตข้อมูล")
+        sheet = workbook[workbook.sheetnames[0]]
+        as_of = _as_of(sheet) or _as_of_name(original_name)
+        header_row, columns = _header(sheet)
+        if "code" not in columns or "qty" not in columns:
+            raise ValueError("ไฟล์นี้ไม่ใช่รายงานยอดถังคงค้าง ต้องมีคอลัมน์ Code และ Qty (Drum)")
+        if as_of is None:
+            raise ValueError("หาวันที่ของรายงานไม่เจอ ต้องมีวันที่ในหัวตาราง หรือชื่อไฟล์แบบ YYMMDD")
 
-    rows = []
-    warnings = []
-    seen = {}
-    for index, raw in enumerate(sheet.iter_rows(min_row=header_row + 1, values_only=True), header_row + 1):
-        bp_code = _bp(_cell(raw, columns.get("code")))
-        if not bp_code:
-            continue
-        if not bp_code.isdigit() or len(bp_code) < 5:
-            warnings.append(f"แถว {index} ข้ามรหัส {bp_code}")
-            continue
-        qty = _qty(_cell(raw, columns.get("qty")))
-        if qty is None:
-            warnings.append(f"แถว {index} {bp_code} ไม่มีจำนวนถัง")
-            continue
-        if qty < 0:
-            warnings.append(f"แถว {index} {bp_code} จำนวนติดลบ")
-            continue
-        row = {
-            "excel_row": index,
-            "bp_code": bp_code,
-            "customer_name": _clip(_cell(raw, columns.get("name")), 255),
-            "address1": _clip(_cell(raw, columns.get("address1")), 255),
-            "address2": _clip(_cell(raw, columns.get("address2")), 255),
-            "branch": _clip(_cell(raw, columns.get("branch")), 120),
-            "qty": qty,
-            "last_txn": _day(_cell(raw, columns.get("last"))),
+        rows = []
+        warnings = []
+        seen = {}
+        for index, raw in enumerate(sheet.iter_rows(min_row=header_row + 1, values_only=True), header_row + 1):
+            bp_code = _bp(_cell(raw, columns.get("code")))
+            if not bp_code:
+                continue
+            if not bp_code.isdigit() or len(bp_code) < 5:
+                warnings.append(f"แถว {index} ข้ามรหัส {bp_code}")
+                continue
+            qty = _qty(_cell(raw, columns.get("qty")))
+            if qty is None:
+                warnings.append(f"แถว {index} {bp_code} ไม่มีจำนวนถัง")
+                continue
+            if qty < 0:
+                warnings.append(f"แถว {index} {bp_code} จำนวนติดลบ")
+                continue
+            row = {
+                "excel_row": index,
+                "bp_code": bp_code,
+                "customer_name": _clip(_cell(raw, columns.get("name")), 255),
+                "address1": _clip(_cell(raw, columns.get("address1")), 255),
+                "address2": _clip(_cell(raw, columns.get("address2")), 255),
+                "branch": _clip(_cell(raw, columns.get("branch")), 120),
+                "qty": qty,
+                "last_txn": _day(_cell(raw, columns.get("last"))),
+            }
+            if bp_code in seen:
+                warnings.append(f"รหัส {bp_code} ซ้ำ ใช้แถว {index}")
+                rows[seen[bp_code]] = row
+                continue
+            seen[bp_code] = len(rows)
+            rows.append(row)
+        if not rows:
+            raise ValueError("ไม่พบแถวลูกค้าในไฟล์นี้")
+        total = sum((row["qty"] for row in rows), Decimal("0"))
+        return {
+            "sheet": sheet.title,
+            "as_of": as_of,
+            "rows": rows,
+            "warnings": warnings,
+            "total": total,
         }
-        if bp_code in seen:
-            warnings.append(f"รหัส {bp_code} ซ้ำ ใช้แถว {index}")
-            rows[seen[bp_code]] = row
-            continue
-        seen[bp_code] = len(rows)
-        rows.append(row)
-    if not rows:
-        raise ValueError("ไม่พบแถวลูกค้าในไฟล์นี้")
-    total = sum((row["qty"] for row in rows), Decimal("0"))
-    return {
-        "sheet": sheet.title,
-        "as_of": as_of,
-        "rows": rows,
-        "warnings": warnings,
-        "total": total,
-    }
+    finally:
+        workbook.close()
 
 
 def _header(sheet):
@@ -135,9 +140,11 @@ def _cell(raw, position):
 
 
 def _bp(value):
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return ""
-    if isinstance(value, float) and value == int(value):
+    if isinstance(value, float):
+        if not value.is_integer():
+            return str(value).strip()
         value = int(value)
     if isinstance(value, int):
         return str(value)
@@ -148,13 +155,13 @@ def _bp(value):
 
 
 def _qty(value):
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return None
     try:
         number = Decimal(str(value).replace(",", "").strip())
     except (InvalidOperation, ValueError):
         return None
-    return number
+    return number if number.is_finite() else None
 
 
 def _day(value):

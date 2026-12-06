@@ -10,7 +10,7 @@ shifted column layout of a manually trimmed file.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -494,14 +494,16 @@ def _decimal(value):
         if not text or text.startswith("="):
             return None
         try:
-            return Decimal(text)
+            num = Decimal(text)
         except InvalidOperation:
             return None
+        return num if num.is_finite() else None
     if isinstance(value, (int, float, Decimal)):
         try:
-            return Decimal(str(value))
+            num = Decimal(str(value))
         except InvalidOperation:
             return None
+        return num if num.is_finite() else None
     return None
 
 
@@ -514,7 +516,7 @@ def _as_date(value):
         # Excel serial, only when it is in a plausible delivery range.
         if 40000 < float(value) < 60000:
             base = datetime(1899, 12, 30)
-            return (base + __import__("datetime").timedelta(days=float(value))).date()
+            return (base + timedelta(days=float(value))).date()
     if isinstance(value, str):
         token = value.strip()[:10]
         for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
@@ -799,19 +801,25 @@ def _eval_formula(formula, lookup):
 
 
 def _range_keys(start, end):
-    from openpyxl.utils import column_index_from_string
+    from openpyxl.utils import column_index_from_string, get_column_letter
 
     def point(token):
         match = _CELL_REF.match(token.strip())
+        if not match:
+            return None
         return int(match.group(2)), column_index_from_string(match.group(1))
 
-    r1, c1 = point(start)
-    r2, c2 = point(end)
+    p1 = point(start)
+    p2 = point(end)
+    if p1 is None or p2 is None:
+        return []
+    r1, c1 = p1
+    r2, c2 = p2
+    if (abs(r2 - r1) + 1) * (abs(c2 - c1) + 1) > 5000:
+        return []
     tokens = []
     for row in range(min(r1, r2), max(r1, r2) + 1):
         for col in range(min(c1, c2), max(c1, c2) + 1):
-            from openpyxl.utils import get_column_letter
-
             tokens.append(f"{get_column_letter(col)}{row}")
     return tokens
 
